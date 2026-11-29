@@ -2720,7 +2720,7 @@ html.logo-intro .logo-anim .logo-curve-wipe {
   html.logo-intro .logo-anim .logo-curve-wipe { animation: none; }
 }
 
-/* The contact form's topic dropdown draws its own arrow, in the text colour. Last in the file and only
+/* The contact form's topic dropdown draws its own arrow, in the text colour. After the theme rules and only
    background-image/position/size, so the themes' "background" rules above keep their colours. */
 body .form-group select {
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
@@ -2728,3 +2728,63 @@ body .form-group select {
   background-size: 5px 5px;
   background-repeat: no-repeat;
 }
+
+/* ----------------------------------------------------------------
+   NEWSLETTER (js/newsletter.js): the first-visit card, the footer link and the
+   "also send me the newsletter" boxes on the contact form, chat and suggestion box
+---------------------------------------------------------------- */
+.nl-pop {
+  position: fixed;
+  left: 16px;
+  bottom: calc(76px + env(safe-area-inset-bottom));   /* above the terminal bar */
+  z-index: 950;                                      /* under the open chat (960) */
+  width: min(360px, calc(100vw - 32px));
+  padding: 22px 22px 16px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  animation: nl-in 0.35s ease both;
+}
+.nl-pop[hidden] { display: none; }
+body.term-active .nl-pop { display: none; }
+@keyframes nl-in { from { opacity: 0; transform: translateY(16px); } }
+.nl-close { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border: none; border-radius: 50%; background: none; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; }
+.nl-close:hover { color: var(--accent); }
+.nl-eyebrow { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+.nl-title { font-family: var(--font-display); font-size: 21px; font-weight: 700; color: var(--white); margin: 0 28px 6px 0; }
+.nl-text { font-size: 14px; line-height: 1.6; color: var(--muted); margin-bottom: 14px; }
+.nl-form { display: flex; gap: 8px; }
+.nl-form[hidden] { display: none; }
+.nl-form input[type="email"] { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: 15px var(--font-body); }
+.nl-form input[type="email"]:focus { outline: none; border-color: var(--accent); }
+.nl-submit { flex-shrink: 0; min-height: 44px; padding: 0 16px; }
+.nl-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.nl-status { min-height: 0; margin-top: 8px; font-size: 14px; color: var(--accent); }
+.nl-status:empty { display: none; }
+.nl-status.is-error { color: #ff6b6b; }
+.nl-later { display: block; margin: 8px auto 0; min-height: 36px; padding: 0 10px; border: none; background: none; color: var(--muted); font: 13px var(--font-body); cursor: pointer; }
+.nl-later:hover { color: var(--accent); text-decoration: underline; }
+.nl-later[hidden] { display: none; }
+@media (max-width: 600px) {
+  .nl-pop { left: 12px; right: 12px; width: auto; bottom: calc(70px + env(safe-area-inset-bottom)); padding: 18px 16px 12px; }
+  .nl-title { font-size: 19px; }
+}
+@media (prefers-reduced-motion: reduce) { .nl-pop { animation: none; } }
+.theme-retro body .nl-pop { border-radius: 0; border: 2px outset #ffffff; background: #c0c0c0; color: #000000; box-shadow: 2px 2px 0 #000000; }
+.theme-retro body .nl-title { font-family: 'Arial', sans-serif; color: #000000; }
+.theme-retro body .nl-text, .theme-retro body .nl-later, .theme-retro body .nl-close { color: #000000; }
+.theme-retro body .nl-eyebrow { color: #000080; }
+.theme-retro body .nl-form input[type="email"] { border-radius: 0; background: #ffffff; color: #000000; }
+
+/* Footer link that opens the card (a button styled like the footer's other links) */
+.footer-newsletter { padding: 0; border: none; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.footer-newsletter:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+/* "Also send me the newsletter" boxes */
+.form-check, .suggest-check { display: flex; align-items: flex-start; gap: 10px; margin: -4px 0 20px; font-size: 14px; line-height: 1.5; color: var(--muted); cursor: pointer; }
+.suggest-check { margin: 4px 0 18px; }
+.form-check input, .suggest-check input, .chat-nl input { flex-shrink: 0; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); cursor: pointer; }
+.chat-nl { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.chat-nl[hidden] { display: none; }

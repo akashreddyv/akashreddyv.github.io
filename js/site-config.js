@@ -12,6 +12,8 @@ window.SITE_CONFIG = {
   bookingUrl: "",          // [EDIT] booking link; empty -> /contact
   formEndpoint: "https://api.reachakash.com/contact", // the contact Worker; the suggestion box, the chat and the terminal's `suggest` post here too
   contactEmail: "mail@reachakash.com", // shown by the chat and the terminal, and in the contact form's error message
+  subscribeEndpoint: "https://api.reachakash.com/subscribe", // newsletter sign-ups (the contact Worker saves them)
+  newsletterPopup: true,   // false: no first-visit newsletter card (the footer link still opens it)
   analyticsToken: "e8f6cb904e3b4b36ad5e98abffe5f860"       // Cloudflare Web Analytics token (from its snippet); the build adds the beacon to every page. Empty -> no analytics
 };
 

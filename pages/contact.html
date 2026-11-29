@@ -103,6 +103,11 @@
           <label for="form-msg">Message</label>
           <textarea id="form-msg" name="message" placeholder="What's on your mind?" required></textarea>
         </div>
+        <!-- Ticked by default; the contact Worker adds the address to the newsletter list (see /privacy). -->
+        <label class="form-check" for="form-newsletter">
+          <input type="checkbox" id="form-newsletter" name="newsletter" value="yes" checked/>
+          <span>Also send me the Reach Akash newsletter. Unsubscribe any time.</span>
+        </label>
 
         <div id="form-status" style="display:none;margin-bottom:12px;padding:12px 16px;border-radius:8px;font-size:14px;font-family:var(--font-body);"></div>
 

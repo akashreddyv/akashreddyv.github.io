@@ -16,8 +16,8 @@
     "hash": "5e8d0b7fc2d8"
   },
   "/contact": {
-    "date": "2026-11-23",
-    "hash": "b681dceaeb7a"
+    "date": "2026-11-29",
+    "hash": "5de426c84804"
   },
   "/gallery": {
     "date": "2026-11-14",
@@ -36,8 +36,8 @@
     "hash": "f6f2bf125f59"
   },
   "/privacy": {
-    "date": "2026-11-23",
-    "hash": "77d8938a37f6"
+    "date": "2026-11-29",
+    "hash": "074f5f8c2db2"
   },
   "/professional": {
     "date": "2026-11-14",
@@ -204,7 +204,7 @@
     "hash": "a256b3e4325a"
   },
   "/suggestions": {
-    "date": "2026-11-08",
-    "hash": "ce9aa3cb9148"
+    "date": "2026-11-29",
+    "hash": "29d50fc58ec6"
   }
 }

@@ -275,22 +275,28 @@
       `<p>${kind === 'suggest' ? 'Send this to Akash\'s suggestion box?' : 'Send this to Akash?'}</p>`,
       '<label class="visually-hidden" for="chat-email">Your email (optional)</label>',
       '<input id="chat-email" type="email" maxlength="254" placeholder="Your email, if you\'d like a reply" autocomplete="email">',
+      // Shown once an email is typed; ticked by default (the contact Worker adds the address to the newsletter list).
+      '<label class="chat-nl" hidden><input type="checkbox" id="chat-newsletter" checked> Also send me the newsletter</label>',
       '<div class="chat-send-actions"><button type="button" class="chat-do-send">Send to Akash</button><button type="button" class="chat-cancel">No thanks</button></div>',
       '<p class="chat-send-status" role="status"></p>'
     ].join('');
     const email = box.querySelector('#chat-email'), status = box.querySelector('.chat-send-status');
+    const nlLabel = box.querySelector('.chat-nl'), nlBox = box.querySelector('#chat-newsletter');
+    email.addEventListener('input', () => { nlLabel.hidden = !email.value.trim(); });
     const sendBtn = box.querySelector('.chat-do-send');
     box.querySelector('.chat-cancel').addEventListener('click', () => { box.remove(); say('No problem, nothing was sent.'); });
     sendBtn.addEventListener('click', async () => {
       const addr = email.value.trim();
-      if (addr && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) { status.textContent = 'That email doesn\'t look right. Fix it, or leave it empty.'; return; }
+      const newsletter = !!addr && nlBox.checked;
+      if (addr &&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) { status.textContent = 'That email doesn\'t look right. Fix it, or leave it empty.'; return; }
       sendBtn.disabled = true;
       status.textContent = 'Sending…';
       try {
         if (kind === 'suggest' && typeof window.sendSuggestion === 'function') {
-          await window.sendSuggestion({ idea: text, email: addr, via: 'the chat box' });
+          await window.sendSuggestion({ idea: text, email: addr, via: 'the chat box', newsletter });
         } else {
-          await sendToAkash(text, addr);
+          await sendToAkash(text, addr, newsletter);
+          if (newsletter && window.newsletterJoined) window.newsletterJoined();
         }
         box.remove();
         say(addr
@@ -304,7 +310,7 @@
     email.focus();
   }
 
-  async function sendToAkash(text, addr) {
+  async function sendToAkash(text, addr, newsletter) {
     const transcript = history.slice(-10).map((m) => (m.who === 'me' ? (visitor || 'Visitor') + ': ' : 'Assistant: ') + m.html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")).join('\n');
     const fd = new FormData();
     fd.set('name', visitor ? visitor + ' (website chat)' : 'Website chat');
@@ -313,6 +319,7 @@
       'Chat message · sent from the chat box on reachakash.com' + location.pathname + '\n' +
       (addr ? 'Reply to: ' + addr : '(No email given, so there is no reply address.)') +
       '\n\n' + text + '\n\n— The chat so far —\n' + transcript);
+    if (newsletter) { fd.set('newsletter', 'yes'); fd.set('source', 'chat'); }
     const res = await fetch(CONFIG.formEndpoint, { method: 'POST', body: fd });
     let data = {};
     try { data = await res.json(); } catch (e) { /* handled below */ }

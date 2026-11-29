@@ -169,6 +169,8 @@ document.addEventListener("DOMContentLoaded", function () {
       if (head.length) fd.set('message', head.join('\n') + '\n\n' + String(fd.get('message') || '').trim());
       fd.delete('topic');
       fd.delete('business');
+      const joining = fd.get('newsletter') === 'yes';
+      if (joining) fd.set('source', 'contact');
 
       try {
         // An empty message stays empty (no header added above it), so the Worker still asks for one.
@@ -183,6 +185,7 @@ document.addEventListener("DOMContentLoaded", function () {
           status.style.border        = '1px solid rgba(var(--accent-rgb), 0.4)';
           status.style.color         = 'var(--accent)';
           status.style.display       = 'block';
+          if (joining && window.newsletterJoined) window.newsletterJoined();
           form.reset();
           if (topicBox) askFor();
         } else {
@@ -215,6 +218,10 @@ document.addEventListener("DOMContentLoaded", function () {
       'Sent from ' + (s.via || 'the suggestion box') + ' on reachakash.com' +
       (s.email ? '' : '\n(No email given, so there is no reply address.)') +
       '\n\n' + s.idea);
+    if (s.newsletter && s.email) {
+      fd.set('newsletter', 'yes');
+      fd.set('source', s.via === 'the chat box' ? 'chat' : 'suggestion');
+    }
     if (s.website) fd.set('website', s.website);
     if (s.botcheck) fd.set('botcheck', s.botcheck);
     const endpoint = (window.SITE_CONFIG && window.SITE_CONFIG.formEndpoint) || 'https://api.reachakash.com/contact';
@@ -222,6 +229,7 @@ document.addEventListener("DOMContentLoaded", function () {
     let data = {};
     try { data = await res.json(); } catch (e) { /* handled below */ }
     if (!res.ok || !data.success) throw new Error(data.error || 'Could not reach the server. Please try again in a minute.');
+    if (s.newsletter && s.email && window.newsletterJoined) window.newsletterJoined();
   };
 
   const sForm = document.getElementById('suggest-form');
@@ -259,6 +267,7 @@ document.addEventListener("DOMContentLoaded", function () {
           idea, email,
           name: String(fd.get('name') || '').trim(),
           topic: String(fd.get('topic') || 'Something else'),
+          newsletter: fd.get('newsletter') === 'yes',
           website: fd.get('website'), botcheck: fd.get('botcheck')
         });
         const done = () => {
