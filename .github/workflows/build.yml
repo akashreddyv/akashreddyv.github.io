@@ -42,8 +42,9 @@ jobs:
           node-version: 24
 
       # Outside the checkout, so the commit step below only ever sees the site's own files.
-      - name: Install the image tool
-        run: npm install --prefix "$RUNNER_TEMP/tools" --no-save --no-package-lock sharp@0.35.5
+      # sharp shrinks pictures; nodemailer emails the newsletter through Gmail.
+      - name: Install the image and email tools
+        run: npm install --prefix "$RUNNER_TEMP/tools" --no-save --no-package-lock sharp@0.35.5 nodemailer@10.3.1
 
       - name: Process new photos
         run: node _build/process-photos.js
@@ -102,9 +103,13 @@ jobs:
           git show "$before:_build/data/page-dates.json" > "$RUNNER_TEMP/page-dates-before.json" || exit 0
           node _build/indexnow.js --changed-since "$RUNNER_TEMP/page-dates-before.json" || echo "The ping didn't go through."
 
-      # After the site is published, so each email's "read it on the web" link works. Never fails the run.
+      # After the site is published, so each email's "read it on the web" link works. Sends from
+      # Akash's Gmail (an app password) as mail@reachakash.com. Never fails the run.
       - name: Email the newsletter
         if: steps.commit.outputs.pushed != 'superseded'
         env:
           NEWSLETTER_TOKEN: ${{ secrets.NEWSLETTER_TOKEN }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          NODE_PATH: ${{ runner.temp }}/tools/node_modules
         run: node _build/newsletter-send.js

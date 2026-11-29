@@ -3,17 +3,21 @@
    Email newsletter issues (GitHub Actions, after the site is built and published).
 
    For each issue in _build/data/newsletter/ from the last 30 days whose "Email it" is:
-     test  a copy to Akash's Gmail (the contact Worker sends it once per version of the issue)
-     all   every subscriber, once: waits until the issue's page is live (its "read it on the
-           web" link), then asks the Worker to send. Needs "Show on the website" on, and the
-           mailing address (admin page, Site text) that US law requires in marketing email.
-   The Worker (api.reachakash.com/newsletter/send) keeps track of who already has an issue,
-   so running this again never sends anyone a second copy.
+     test  a copy to Akash's Gmail: the contact Worker sends it, once per version of the issue.
+     all   every subscriber, once, from Akash's own Gmail as "Akash Reddy <mail@reachakash.com>"
+           (Gmail sends as mail@ because it is set up there under "Send mail as"). Needs
+           "Show on the website" on, the mailing address (admin page, Site text) that US law
+           requires in marketing email, and the Gmail secrets below. Waits until the issue's page
+           is live (its "read it on the web" link), asks the Worker who still needs it, sends one
+           email each with its own unsubscribe link, and reports back as it goes, so nobody gets
+           an issue twice. Up to 300 people a run, under Gmail's daily limit; the next run
+           (the workflow also runs daily) carries on.
 
-     NEWSLETTER_TOKEN=... node _build/newsletter-send.js
+     NEWSLETTER_TOKEN=...  GMAIL_USER=...  GMAIL_APP_PASSWORD=...  node _build/newsletter-send.js
      node _build/newsletter-send.js --dry-run     show what would be sent, send nothing
 
-   Never fails the build: problems are printed as GitHub warnings.
+   Needs nodemailer for "all" (the workflow installs it outside the checkout). Never fails the
+   build: problems are printed as GitHub warnings. Never prints subscriber addresses.
    ============================================================ */
 'use strict';
 
@@ -24,13 +28,28 @@ const newsletter = require('./newsletter.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const ORIGIN = 'https://reachakash.com';
-const ENDPOINT = 'https://api.reachakash.com/newsletter/send';
+const API = 'https://api.reachakash.com';
+const FROM = { name: 'Akash Reddy', address: 'mail@reachakash.com' };
 const DRY = process.argv.includes('--dry-run');
 const TOKEN = process.env.NEWSLETTER_TOKEN || '';
+const GMAIL_USER = process.env.GMAIL_USER || '';
+const GMAIL_PASS = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
 const WINDOW_DAYS = 30;
+const PER_RUN = 300;
 
 const warn = (msg) => console.log(`::warning title=Newsletter::${msg}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function worker(pathname, body) {
+  const res = await fetch(API + pathname, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${pathname} answered ${res.status} ${data.error || ''}`.trim());
+  return data;
+}
 
 // Wait (up to about 5 minutes) until GitHub Pages serves the issue's page.
 async function waitUntilLive(url, title) {
@@ -42,6 +61,74 @@ async function waitUntilLive(url, title) {
     await sleep(10000);
   }
   return false;
+}
+
+async function sendTest(issue, payload, label) {
+  const data = await worker('/newsletter/send', payload);
+  if (data.status === 'sent') console.log(`Newsletter: ${label} test copy sent to Akash.`);
+  else if (data.status === 'already') console.log(`Newsletter: ${label} already had a test copy for this version; nothing sent.`);
+  else warn(`${label}: the test copy didn't go out (${data.error || data.status}).`);
+}
+
+async function sendAll(issue, payload, label) {
+  if (!GMAIL_USER || !GMAIL_PASS) { warn(`${label} was not emailed: Gmail isn't connected yet (GMAIL_USER and GMAIL_APP_PASSWORD).`); return; }
+  let nodemailer;
+  try { nodemailer = require('nodemailer'); } catch (e) { warn('nodemailer is not installed, so nothing was emailed.'); return; }
+
+  const list = await worker('/newsletter/recipients', { slug: issue.slug, limit: PER_RUN });
+  if (list.status === 'already') { console.log(`Newsletter: ${label} already went to everyone (${list.count}).`); return; }
+
+  const sent = [];
+  const flush = async () => { if (sent.length) await worker('/newsletter/progress', { slug: issue.slug, sent: sent.splice(0) }); };
+  let stopped = '';
+  if (list.recipients.length) {
+    const mailer = nodemailer.createTransport({
+      host: 'smtp.gmail.com', port: 465, secure: true,
+      auth: { user: GMAIL_USER, pass: GMAIL_PASS },
+      pool: true, maxConnections: 1, rateDelta: 1000, rateLimit: 4   // gently: at most 4 a second
+    });
+    try {
+      await mailer.verify();
+    } catch (e) {
+      warn(`${label} was not emailed: Gmail didn't accept the login (${e.responseCode || e.code || ''} ${String(e.message).slice(0, 120)}). Make a new app password and connect it again.`);
+      mailer.close();
+      return;
+    }
+    for (const r of list.recipients) {
+      try {
+        await mailer.sendMail({
+          from: FROM,
+          replyTo: FROM.address,
+          to: r.email,
+          subject: issue.title,
+          html: payload.html.split('{{unsubscribe_url}}').join(r.unsubscribe),
+          text: payload.text.split('{{unsubscribe_url}}').join(r.unsubscribe),
+          headers: {
+            'List-Unsubscribe': `<${r.unsubscribe}>, <mailto:${FROM.address}?subject=unsubscribe>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+          }
+        });
+        sent.push(r.email);
+        if (sent.length >= 5) await flush();
+      } catch (e) {
+        // Most Gmail errors here are about the account (daily limit, too fast), not one address: stop and
+        // let the next run carry on from where this one got to.
+        stopped = `${e.responseCode || e.code || ''} ${String(e.message).slice(0, 160)}`.trim();
+        break;
+      }
+    }
+    mailer.close();
+    await flush();
+  }
+
+  if (stopped) { warn(`${label}: Gmail stopped the send (${stopped}). The next run carries on with the rest.`); return; }
+  if (list.remaining > list.recipients.length) {
+    console.log(`Newsletter: ${label} went to ${list.recipients.length} more people; ${list.remaining - list.recipients.length} to go on the next run.`);
+    return;
+  }
+  const done = await worker('/newsletter/progress', { slug: issue.slug, sent: [], finished: true, subject: issue.title, url: payload.url });
+  if (done.status === 'done') console.log(`Newsletter: ${label} sent to all ${done.count} subscriber(s).`);
+  else console.log(`Newsletter: ${label}: ${done.remaining || 'some'} subscriber(s) joined while it was sending; the next run reaches them.`);
 }
 
 (async () => {
@@ -72,24 +159,12 @@ async function waitUntilLive(url, title) {
     };
     if (DRY) { console.log(`Newsletter (dry run): would send ${label} as "${issue.email}", ${payload.html.length} bytes of HTML.`); continue; }
 
-    if (issue.email === 'all' && !(await waitUntilLive(webUrl, issue.title))) {
-      warn(`${label}: its page isn't live yet, so it wasn't emailed. The next run tries again.`);
-      continue;
-    }
     try {
-      const res = await fetch(ENDPOINT, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (data.status === 'sent') console.log(`Newsletter: ${label} ${issue.email === 'test' ? 'test copy sent to Akash' : `sent to ${data.count} subscriber(s)`}.`);
-      else if (data.status === 'already') console.log(`Newsletter: ${label} already ${issue.email === 'test' ? 'had a test copy for this version' : 'went out'}; nothing sent.`);
-      else if (data.status === 'not-configured') warn(`${label} was not emailed: the email service (Resend) isn't connected yet. ${data.pending} subscriber(s) waiting.`);
-      else if (data.status === 'partial') warn(`${label} reached ${data.sent} subscriber(s); ${data.pending} still to go (${data.error}). The next run carries on.`);
-      else warn(`${label}: the Worker answered ${res.status} ${data.error || ''}`.trim());
+      if (issue.email === 'test') { await sendTest(issue, payload, label); continue; }
+      if (!(await waitUntilLive(webUrl, issue.title))) { warn(`${label}: its page isn't live yet, so it wasn't emailed. The next run tries again.`); continue; }
+      await sendAll(issue, payload, label);
     } catch (e) {
-      warn(`${label}: couldn't reach the Worker (${e.message}). The next run tries again.`);
+      warn(`${label}: ${e.message}. The next run tries again.`);
     }
   }
 })().catch((e) => { warn(`stopped: ${e.message}`); });
