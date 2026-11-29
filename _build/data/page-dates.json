@@ -27,6 +27,10 @@
     "date": "2026-11-14",
     "hash": "0587c338930b"
   },
+  "/newsletter": {
+    "date": "2026-11-29",
+    "hash": "5bd29cd82aef"
+  },
   "/notes": {
     "date": "2026-11-08",
     "hash": "dabe50b9eb54"
@@ -37,7 +41,7 @@
   },
   "/privacy": {
     "date": "2026-11-29",
-    "hash": "074f5f8c2db2"
+    "hash": "cda5abd4f4f9"
   },
   "/professional": {
     "date": "2026-11-14",

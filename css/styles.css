@@ -2788,3 +2788,43 @@ body.term-active .nl-pop { display: none; }
 .form-check input, .suggest-check input, .chat-nl input { flex-shrink: 0; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); cursor: pointer; }
 .chat-nl { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .chat-nl[hidden] { display: none; }
+
+/* The newsletter pages (/newsletter and /newsletter/<issue>, made by _build/newsletter.js) */
+.nl-signup { max-width: 760px; margin-top: 40px; padding: 26px 28px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+.nl-signup-title { font-family: var(--font-display); font-size: 21px; font-weight: 700; color: var(--white); margin-bottom: 6px; }
+.nl-signup-text { font-size: 15px; line-height: 1.7; color: var(--muted); margin-bottom: 16px; }
+.nl-inline { max-width: 520px; }
+.nl-signup .nl-status { margin-top: 10px; }
+.nl-archive { max-width: 760px; margin-top: 56px; }
+.nl-issues { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.nl-issues li { border-bottom: 1px solid var(--border); }
+.nl-issues a { display: grid; gap: 4px; padding: 18px 4px; color: inherit; text-decoration: none; }
+.nl-issues a:hover .nl-issue-title { color: var(--accent); }
+.nl-issues time { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.nl-issue-title { font-family: var(--font-display); font-size: 19px; font-weight: 700; color: var(--white); }
+.nl-issue-summary { font-size: 15px; line-height: 1.6; color: var(--muted); }
+.nl-empty { font-size: 15px; color: var(--muted); }
+.nl-issue-heading { font-size: clamp(34px, 5vw, 56px); }
+.nl-article { margin-top: 32px; }
+.nl-article > * + * { margin-top: 16px; }
+.nl-article p, .nl-article li { font-size: 16px; line-height: 1.8; color: var(--text); }
+.nl-article h2 { font-size: 23px; font-weight: 700; color: var(--white); margin-top: 36px; }
+.nl-article h3, .nl-article h4 { font-size: 19px; font-weight: 700; color: var(--white); margin-top: 28px; }
+.nl-article a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.nl-article ul, .nl-article ol { margin-left: 22px; }
+.nl-article li + li { margin-top: 6px; }
+.nl-article figure { margin: 24px 0; }
+.nl-article img { display: block; max-width: 100%; height: auto; border-radius: 8px; }
+.nl-article blockquote { padding-left: 18px; border-left: 3px solid var(--accent); color: var(--muted); }
+.nl-article code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; padding: 1px 5px; border-radius: 4px; background: var(--surface); }
+.nl-article pre { padding: 14px; border-radius: 8px; background: var(--surface); overflow-x: auto; }
+.nl-article pre code { padding: 0; background: none; }
+.nl-article hr { border: 0; border-top: 1px solid var(--border); margin: 32px 0; }
+.nl-back { margin-top: 32px; font-size: 15px; }
+.nl-back a { color: var(--text); text-underline-offset: 4px; }
+@media (max-width: 600px) {
+  .nl-signup { padding: 20px 18px; }
+  .nl-inline { flex-wrap: wrap; }
+  .nl-inline input[type="email"] { flex-basis: 100%; }
+  .nl-inline .nl-submit { width: 100%; }
+}

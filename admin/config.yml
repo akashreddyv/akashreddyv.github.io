@@ -104,6 +104,7 @@ collections:
                   - { label: Send money to India, value: send-money-to-india }
                   - { label: Shopping & cash back, value: shopping }
                   - { label: AI tools, value: ai-tools }
+                  - { label: Sports picks, value: sports-picks }
               - { name: url, label: Your referral link, widget: string, pattern: ['^https://', 'Must start with https://'] }
               - { name: code, label: Referral code (if there is one), widget: string, required: false }
               - name: forYou
@@ -167,4 +168,49 @@ collections:
             required: false
             pattern: ['^(/\S*|https://\S+)?$', 'A site path like /services, or a full https:// address']
           - { name: homeTagline, label: Home page, the line under your name, widget: string }
+          - name: newsletterAddress
+            label: Newsletter mailing address
+            widget: string
+            required: false
+            hint: 'Printed at the bottom of every newsletter email. US law (CAN-SPAM) requires a postal address in marketing email, so the newsletter is only emailed to subscribers once this is filled in. A P.O. box or a virtual mailbox address is fine.'
           - { name: personalBio, label: Personal page, your bio, widget: text }
+
+  - name: newsletter
+    label: Newsletter
+    label_singular: issue
+    description: 'Write an issue, choose whether to show it on the website and whether to email it, then Publish. It appears at reachakash.com/newsletter about two minutes later. Start with "Send me a test copy" to see the email in your Gmail, then switch to "Email it to all subscribers" and Publish again: everyone gets it once.'
+    folder: _build/data/newsletter
+    create: true
+    format: json
+    extension: json
+    slug: '{{year}}-{{month}}-{{day}}-{{slug}}'
+    summary: '{{date}} · {{title}}'
+    sortable_fields: ['date', 'title']
+    # Pictures in an issue: shrunk and stripped of camera/GPS data by _build/process-newsletter-images.js.
+    media_folder: /images/newsletter
+    public_folder: /images/newsletter
+    editor: { preview: false }
+    fields:
+      - { name: title, label: Title (also the email subject), widget: string }
+      - { name: date, label: Date, widget: datetime, format: 'YYYY-MM-DD', date_format: 'YYYY-MM-DD', time_format: false }
+      - name: summary
+        label: One-line preview
+        widget: string
+        required: false
+        hint: 'Shown under the title on the website and as the preview line in inboxes, for example: Two new tools I built and a 5 offer.'
+      - name: body
+        label: Newsletter
+        widget: markdown
+        buttons: [bold, italic, link, heading-two, heading-three, quote, bulleted-list, numbered-list]
+        editor_components: [image]
+        hint: Write it like an email. Use the picture button for photos.
+      - { name: publish, label: Show on the website, widget: boolean, default: true }
+      - name: email
+        label: Email it
+        widget: select
+        default: none
+        options:
+          - { label: "Don't email it", value: none }
+          - { label: Send me a test copy (to my Gmail), value: test }
+          - { label: Email it to all subscribers, value: all }
+        hint: 'Each subscriber gets an issue once, even if you publish again. Only issues from the last 30 days are emailed.'

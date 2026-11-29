@@ -7,12 +7,17 @@
 # publish. Pushes made with GITHUB_TOKEN don't start workflows, so the commit-back can't loop.
 #   4. indexnow.js:       once the new pages are live, tell Bing and the other IndexNow search
 #                         engines which pages changed (page-dates.json, compared with before the push)
+#   5. newsletter-send.js: email newsletter issues set to "test" or "all" on the admin page, through
+#                         the contact Worker, which makes sure nobody gets an issue twice. The daily
+#                         run finishes a send that the email service's daily limit cut short.
 name: Build site
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '23 15 * * *'
 
 permissions:
   contents: write
@@ -42,6 +47,11 @@ jobs:
 
       - name: Process new photos
         run: node _build/process-photos.js
+        env:
+          NODE_PATH: ${{ runner.temp }}/tools/node_modules
+
+      - name: Shrink newsletter pictures
+        run: node _build/process-newsletter-images.js
         env:
           NODE_PATH: ${{ runner.temp }}/tools/node_modules
 
@@ -91,3 +101,10 @@ jobs:
           git fetch --quiet --depth=1 origin "$before" || { echo "Can't see the version before this push; skipping."; exit 0; }
           git show "$before:_build/data/page-dates.json" > "$RUNNER_TEMP/page-dates-before.json" || exit 0
           node _build/indexnow.js --changed-since "$RUNNER_TEMP/page-dates-before.json" || echo "The ping didn't go through."
+
+      # After the site is published, so each email's "read it on the web" link works. Never fails the run.
+      - name: Email the newsletter
+        if: steps.commit.outputs.pushed != 'superseded'
+        env:
+          NEWSLETTER_TOKEN: ${{ secrets.NEWSLETTER_TOKEN }}
+        run: node _build/newsletter-send.js

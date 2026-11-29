@@ -45,24 +45,31 @@
     document.body.appendChild(box);
 
     var form = box.querySelector('.nl-form');
-    var email = box.querySelector('#nl-email');
     var status = box.querySelector('.nl-status');
-    var submit = box.querySelector('.nl-submit');
-    var say = function (msg, isError) { status.textContent = msg; status.classList.toggle('is-error', !!isError); };
-
     box.querySelector('.nl-close').addEventListener('click', function () { close(true); });
     box.querySelector('.nl-later').addEventListener('click', function () { close(true); });
     box.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(true); });
 
+    wire(form, status, function () { return box.getAttribute('data-source') || 'popup'; }, function () {
+      box.querySelector('.nl-later').hidden = true;
+      closeTimer = setTimeout(function () { close(false); }, 5000);
+    });
+  }
+
+  // One sign-up form: the card's, or one on a page (form[data-newsletter-form], e.g. /newsletter).
+  function wire(form, status, source, done) {
+    var email = form.querySelector('input[type="email"]');
+    var submit = form.querySelector('.nl-submit');
+    var say = function (msg, isError) { status.textContent = msg; status.classList.toggle('is-error', !!isError); };
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var addr = email.value.trim();
       if (!EMAIL_RE.test(addr)) { say("That email doesn't look right.", true); email.focus(); return; }
       var fd = new FormData();
       fd.set('email', addr);
-      fd.set('source', box.getAttribute('data-source') || 'popup');
-      var trap = box.querySelector('#nl-website').value;
-      if (trap) fd.set('website', trap);
+      fd.set('source', source());
+      var trap = form.querySelector('input[name="website"]');
+      if (trap && trap.value) fd.set('website', trap.value);
       submit.disabled = true;
       submit.textContent = 'Subscribing…';
       say('');
@@ -76,12 +83,17 @@
         .then(function (data) {
           remember('subscribed');
           form.hidden = true;
-          box.querySelector('.nl-later').hidden = true;
           say(data.already ? "You're already on the list. Thanks!" : "You're subscribed. Thanks!");
-          closeTimer = setTimeout(function () { close(false); }, 5000);
+          if (done) done();
         })
         .catch(function (err) { say(err.message, true); })
         .then(function () { submit.disabled = false; submit.textContent = 'Subscribe'; });
+    });
+  }
+  function wirePageForms() {
+    document.querySelectorAll('form[data-newsletter-form]').forEach(function (form) {
+      var status = form.parentNode.querySelector('.nl-status');
+      wire(form, status, function () { return form.getAttribute('data-source') || 'page'; }, null);
     });
   }
 
@@ -112,11 +124,11 @@
     if (e.target.closest('#chat-launcher') && box && !box.hidden) close(true);
   });
 
-  // The first-visit card: not on pages that already offer the box (contact, suggestions),
+  // The first-visit card: not on pages with their own form or box (contact, suggestions, newsletter),
   // not while the terminal or chat is open, and only once.
   function maybeAutoOpen() {
     if (!CONFIG.newsletterPopup || !CONFIG.subscribeEndpoint || state()) return;
-    if (/^\/(contact|suggestions)(\.html)?$/.test(location.pathname)) return;
+    if (/^\/(contact|suggestions|newsletter)(\.html|\/.*)?$/.test(location.pathname)) return;
     var fire = function () {
       clearTimeout(autoTimer);
       window.removeEventListener('scroll', onScroll);
@@ -132,6 +144,7 @@
     window.addEventListener('scroll', onScroll, { passive: true });
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', maybeAutoOpen);
-  else maybeAutoOpen();
+  function init() { wirePageForms(); maybeAutoOpen(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();

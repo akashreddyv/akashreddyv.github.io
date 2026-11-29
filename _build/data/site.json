@@ -1,7 +1,8 @@
 {
-  "_readme": "Small bits of site text, editable from the admin page (reachakash.com/admin, 'Site text'). _build/build.js puts them into the pages. announcement: an optional one-line banner at the top of every page (leave empty for none); announcementLink: where the banner links (optional, a site path like /services or a full https:// address). homeTagline: the line under the name on Home. personalBio: the first paragraph on /personal.",
+  "_readme": "Small bits of site text, editable from the admin page (reachakash.com/admin, 'Site text'). _build/build.js puts them into the pages. announcement: an optional one-line banner at the top of every page (leave empty for none); announcementLink: where the banner links (optional, a site path like /services or a full https:// address). homeTagline: the line under the name on Home. personalBio: the first paragraph on /personal. newsletterAddress: the mailing address printed at the bottom of newsletter emails (required before the newsletter is emailed to subscribers).",
   "announcement": "",
   "announcementLink": "",
   "homeTagline": "Akash Reddy, AI Software Developer at Molex, Detroit MI",
-  "personalBio": "I'm Akash Reddy, a software developer from Hyderabad, now in Metro Detroit. I build R&D and manufacturing test software: data acquisition, database setup and analysis tools. I also build applications, websites, AI agents and automation."
+  "personalBio": "I'm Akash Reddy, a software developer from Hyderabad, now in Metro Detroit. I build R&D and manufacturing test software: data acquisition, database setup and analysis tools. I also build applications, websites, AI agents and automation.",
+  "newsletterAddress": ""
 }
