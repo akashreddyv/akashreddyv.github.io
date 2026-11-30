@@ -16,6 +16,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      test_email:
+        description: 'Send a test email to the newsletter list (only while it has 5 people or fewer)'
+        type: boolean
+        default: false
   schedule:
     - cron: '23 15 * * *'
 
@@ -111,5 +116,6 @@ jobs:
           NEWSLETTER_TOKEN: ${{ secrets.NEWSLETTER_TOKEN }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          NEWSLETTER_CHECK: ${{ inputs.test_email }}
           NODE_PATH: ${{ runner.temp }}/tools/node_modules
         run: node _build/newsletter-send.js

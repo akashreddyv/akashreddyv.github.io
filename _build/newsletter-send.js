@@ -15,6 +15,9 @@
 
      NEWSLETTER_TOKEN=...  GMAIL_USER=...  GMAIL_APP_PASSWORD=...  node _build/newsletter-send.js
      node _build/newsletter-send.js --dry-run     show what would be sent, send nothing
+     NEWSLETTER_CHECK=true ...                    also send a short test email to the whole list,
+                                                  only while it has 5 people or fewer (Actions page:
+                                                  "Run workflow", tick "Send a test email")
 
    Needs nodemailer for "all" (the workflow installs it outside the checkout). Never fails the
    build: problems are printed as GitHub warnings. Never prints subscriber addresses.
@@ -36,6 +39,8 @@ const GMAIL_USER = process.env.GMAIL_USER || '';
 const GMAIL_PASS = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
 const WINDOW_DAYS = 30;
 const PER_RUN = 300;
+const CHECK = process.env.NEWSLETTER_CHECK === 'true';
+const CHECK_MAX = 5;
 
 const warn = (msg) => console.log(`::warning title=Newsletter::${msg}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -70,13 +75,14 @@ async function sendTest(issue, payload, label) {
   else warn(`${label}: the test copy didn't go out (${data.error || data.status}).`);
 }
 
-async function sendAll(issue, payload, label) {
+async function sendAll(issue, payload, label, maxTotal) {
   if (!GMAIL_USER || !GMAIL_PASS) { warn(`${label} was not emailed: Gmail isn't connected yet (GMAIL_USER and GMAIL_APP_PASSWORD).`); return; }
   let nodemailer;
   try { nodemailer = require('nodemailer'); } catch (e) { warn('nodemailer is not installed, so nothing was emailed.'); return; }
 
   const list = await worker('/newsletter/recipients', { slug: issue.slug, limit: PER_RUN });
   if (list.status === 'already') { console.log(`Newsletter: ${label} already went to everyone (${list.count}).`); return; }
+  if (maxTotal && list.total > maxTotal) { warn(`${label} was not sent: the list has ${list.total} people, and test emails only go out while it has ${maxTotal} or fewer.`); return; }
 
   const sent = [];
   const flush = async () => { if (sent.length) await worker('/newsletter/progress', { slug: issue.slug, sent: sent.splice(0) }); };
@@ -131,8 +137,29 @@ async function sendAll(issue, payload, label) {
   else console.log(`Newsletter: ${label}: ${done.remaining || 'some'} subscriber(s) joined while it was sending; the next run reaches them.`);
 }
 
+// A short test email to everyone on the list, through the same Gmail path as a real issue.
+async function sendCheck() {
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 12);
+  const issue = { slug: 'check-' + stamp, title: 'Test email from reachakash.com' };
+  const text = [
+    'This is a test of the reachakash.com newsletter.',
+    "If you can read this, sending works: it came from mail@reachakash.com through Akash's Gmail.",
+    '',
+    'Unsubscribe: {{unsubscribe_url}}'
+  ].join('\n');
+  const html = '<div style="font:16px/1.6 Arial,sans-serif;color:#111">' +
+    '<p>This is a test of the reachakash.com newsletter.</p>' +
+    "<p>If you can read this, sending works: it came from mail@reachakash.com through Akash's Gmail.</p>" +
+    '<p style="font-size:13px;color:#666"><a href="{{unsubscribe_url}}" style="color:#666">Unsubscribe</a></p></div>';
+  await sendAll(issue, { html, text, url: null }, `Test email (${issue.slug})`, CHECK_MAX);
+}
+
 (async () => {
-  const site = JSON.parse(fs.readFileSync(path.join(ROOT, '_build/data/site.json'), 'utf8'));
+  if (CHECK && !DRY) {
+    if (!TOKEN) warn('NEWSLETTER_TOKEN is not set, so the test email was not sent.');
+    else await sendCheck().catch((e) => warn(`test email: ${e.message}`));
+  }
+  const site =JSON.parse(fs.readFileSync(path.join(ROOT, '_build/data/site.json'), 'utf8'));
   const address = String(site.newsletterAddress || '').trim();
   const { all } = newsletter.load(ROOT);
   const cutoff = new Date(Date.now() - WINDOW_DAYS * 864e5).toISOString().slice(0, 10);
