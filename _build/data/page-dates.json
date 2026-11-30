@@ -1,7 +1,7 @@
 {
   "/": {
-    "date": "2026-11-23",
-    "hash": "d8b4ad358fc7"
+    "date": "2026-11-30",
+    "hash": "05205efe95d7"
   },
   "/bots": {
     "date": "2026-11-24",
@@ -48,8 +48,8 @@
     "hash": "db7c5ccf4e5a"
   },
   "/projects": {
-    "date": "2026-11-24",
-    "hash": "06210f51e72b"
+    "date": "2026-11-30",
+    "hash": "e73e95926b79"
   },
   "/projects/reachakash-website": {
     "date": "2026-11-14",
@@ -184,8 +184,8 @@
     "hash": "b4643d79b0b6"
   },
   "/services": {
-    "date": "2026-11-23",
-    "hash": "ac8ffdc0eea6"
+    "date": "2026-11-30",
+    "hash": "13e6fcbf2296"
   },
   "/services/ai-agents": {
     "date": "2026-11-23",
@@ -196,8 +196,8 @@
     "hash": "410accd5c6ef"
   },
   "/services/custom-software": {
-    "date": "2026-11-23",
-    "hash": "c4dec353256c"
+    "date": "2026-11-30",
+    "hash": "1ed51df89f37"
   },
   "/services/website-development": {
     "date": "2026-11-23",

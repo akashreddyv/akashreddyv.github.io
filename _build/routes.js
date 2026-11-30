@@ -320,8 +320,9 @@ const routes = [
     llms: 'About Akash Reddy: bio, photo and quick facts. Software developer from Hyderabad, now in Metro Detroit; AI Software Developer at Molex and founder of Reach Akash; techie, AI enthusiast, travel and adventure seeker. Links to his professional history, projects and social profiles.'
   },
   { slug: 'about', path: '/about', out: 'about.html', redirectTo: '/personal' },
-  // The sample sites live in /samples; the folder itself has no page, so send it to their cards.
+  // The old sample pages were removed; their addresses go to the projects page.
   { slug: 'samples', path: '/samples', out: 'samples.html', redirectTo: '/projects' },
+  { slug: 'samples-test-dashboard', path: '/samples/test-dashboard', out: 'samples/test-dashboard.html', redirectTo: '/projects' },
 
   {
     slug: 'professional', path: '/professional', out: 'professional.html', source: 'pages/professional.html', nav: 'professional', navGroup: 'about',
@@ -348,10 +349,10 @@ const routes = [
   {
     slug: 'projects', path: '/projects', out: 'projects.html', source: 'pages/projects.html', nav: 'projects',
     title: 'Projects by Akash Reddy | Websites, Software & 3D',
-    description: 'Projects by Akash Reddy: this website, a sample test data dashboard for a made-up factory and a 3D logo viewer built with Three.js.',
+    description: 'Projects by Akash Reddy: prediction-market bots with live results, this website, built from scratch, and a 3D logo viewer built with Three.js.',
     ogType: 'website',
     ogTitle: 'Akash Reddy, Software Projects and Portfolio',
-    ogDesc: 'Projects by Akash Reddy: his own website, a sample test data dashboard and a 3D logo viewer built with Three.js.',
+    ogDesc: 'Projects by Akash Reddy: prediction-market bots with live results, his own website and a 3D logo viewer built with Three.js.',
     jsonld: [
       {
         '@context': 'https://schema.org',
@@ -374,21 +375,13 @@ const routes = [
             description: '3D interactive logo viewer built with Three.js: the reachAkash mark and a crystal variant, with a play button, front/back/top/bottom views, and real-time material controls.',
             url: url('/projects/logodesigns'),
             creator: PERSON_REF
-          },
-          // The sample (a standalone page in /samples, marked noindex). Always say it is a sample.
-          {
-            '@type': 'CreativeWork',
-            name: 'Sample test results dashboard (Sample Factory, made-up data)',
-            description: 'A sample custom software tool: a dashboard of production test results for a made-up factory, with first-pass yield by day, the most common failures, test stations and a searchable list of failed units with CSV export. Built to show what custom software can be.',
-            url: url('/samples/test-dashboard'),
-            creator: PERSON_REF
           }
         ]
       },
       crumbs(['Projects', '/projects'])
     ],
     sitemap: { changefreq: 'monthly', priority: '0.8' },
-    llms: 'Software portfolio, including personal website reachakash.com (HTML/CSS/JS, GitHub Pages) and a 3D interactive logo viewer (Three.js, SVG). Also a sample custom software tool, built to show what Akash can build: a test results dashboard for a made-up factory (' + url('/samples/test-dashboard') + ').'
+    llms: 'Software portfolio, including prediction-market bots with live results, personal website reachakash.com (HTML/CSS/JS, GitHub Pages) and a 3D interactive logo viewer (Three.js, SVG).'
   },
   {
     // The write-up of this site. Keep it true: when the site changes, update pages/projects/reachakash-website.html.
