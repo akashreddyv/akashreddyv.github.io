@@ -635,6 +635,50 @@ const routes = [
     sitemap: { changefreq: 'yearly', priority: '0.3' },
     llms: null
   },
+  {
+    slug: 'terms', path: '/terms', out: 'terms.html', source: 'pages/terms.html', nav: 'terms',
+    title: 'Terms & Conditions | Reach Akash',
+    description: 'Terms for paid work with Reach Akash: services only, quotes agreed by email, and payment after the work is done.',
+    ogType: 'website',
+    ogTitle: 'Terms & Conditions | Reach Akash',
+    ogDesc: 'How paid work with Reach Akash works.',
+    jsonld: [crumbs(['Terms', '/terms'])],
+    sitemap: { changefreq: 'yearly', priority: '0.3' },
+    llms: null
+  },
+  {
+    slug: 'refunds', path: '/refunds', out: 'refunds.html', source: 'pages/refunds.html', nav: 'refunds',
+    title: 'Refunds & Cancellations | Reach Akash',
+    description: 'Refund and cancellation policy for Reach Akash services. You pay after the work is done; payment mistakes are always refunded.',
+    ogType: 'website',
+    ogTitle: 'Refunds & Cancellations | Reach Akash',
+    ogDesc: 'Refund and cancellation policy for Reach Akash services.',
+    jsonld: [crumbs(['Refunds', '/refunds'])],
+    sitemap: { changefreq: 'yearly', priority: '0.3' },
+    llms: null
+  },
+  {
+    slug: 'delivery', path: '/delivery', out: 'delivery.html', source: 'pages/delivery.html', nav: 'delivery',
+    title: 'Service Delivery | Reach Akash',
+    description: 'How Reach Akash services are delivered: online, with nothing shipped.',
+    ogType: 'website',
+    ogTitle: 'Service Delivery | Reach Akash',
+    ogDesc: 'How Reach Akash services are delivered.',
+    jsonld: [crumbs(['Delivery', '/delivery'])],
+    sitemap: { changefreq: 'yearly', priority: '0.3' },
+    llms: null
+  },
+  {
+    slug: 'pay', path: '/pay', out: 'pay.html', source: 'pages/pay.html', nav: 'pay',
+    title: 'Pay an Invoice | Reach Akash',
+    description: 'Pay a Reach Akash invoice: Razorpay in India (UPI, cards, net banking) and Stripe in the US, after the work is done.',
+    ogType: 'website',
+    ogTitle: 'Pay an Invoice | Reach Akash',
+    ogDesc: 'How to pay a Reach Akash invoice.',
+    jsonld: [crumbs(['Pay', '/pay'])],
+    sitemap: { changefreq: 'yearly', priority: '0.3' },
+    llms: null
+  },
 
   // ── Not-found page. GitHub Pages serves 404.html (with a 404 status) for any
   //    unknown path, so it has no canonical and is never indexed.

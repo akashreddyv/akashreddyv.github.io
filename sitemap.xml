@@ -193,6 +193,30 @@
     <priority>0.3</priority>
   </url>
   <url>
+    <loc>https://reachakash.com/terms</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://reachakash.com/refunds</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://reachakash.com/delivery</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://reachakash.com/pay</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
     <loc>https://reachakash.com/referrals/credit-cards</loc>
     <lastmod>2026-11-28</lastmod>
     <changefreq>weekly</changefreq>
