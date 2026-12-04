@@ -111,7 +111,7 @@
         return '<tr><td><b>' + esc(b.name) + '</b></td><td>' + esc((b.strategies || []).join(' + ')) + '</td><td>' + esc(b.bets) + '</td><td>' +
           esc(b.won) + ' / ' + esc(b.lost) + '</td><td>' + pct(b.win_pct) + '</td><td class="' + sign(b.capital_return_pct != null ? b.capital_return_pct : b.return_pct) + '">' + ret(b.capital_return_pct != null ? b.capital_return_pct : b.return_pct) + '</td></tr>';
       })) : '');
-    set('real-chart', chart([{ name: 'Return on real bets', points: live.curve || [] }], { label: 'Running return of the real bets, in percent', height: 200 }));
+    set('real-chart', chart([{ name: 'Return on capital', points: live.curve || [] }], { label: 'Running return on capital of the real bets (profit vs the most money in play at once), in percent', height: 200 }));
     set('daily', table(['Day (ET)', 'Bets', 'Won / lost', 'Win rate', 'Return per bet'],
       (live.daily || []).map(function (x) {
         return '<tr><td>' + esc(x.day) + '</td><td>' + esc(x.bets) + '</td><td>' + esc(x.won) + ' / ' + esc(x.lost) + '</td><td>' +
