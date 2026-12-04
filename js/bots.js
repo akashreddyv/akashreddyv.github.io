@@ -103,14 +103,16 @@
     set('real', tile('Real bets', esc(num(tot.bets || 0)), 'since ' + esc(tot.first || '')) +
       tile('Won / lost', esc(tot.won || 0) + ' / ' + esc(tot.lost || 0), '') +
       tile('Win rate', pct(tot.win_pct), 'of settled bets') +
-      tile('Return', ret(tot.return_pct), 'on the money staked, after fees', sign(tot.return_pct)));
-    set('per-bot', (live.bots || []).length ? table(['Bot (current run)', 'Trades', 'Bets', 'Won / lost', 'Win rate', 'Return'],
+      tile('Return on capital', ret(tot.capital_return_pct != null ? tot.capital_return_pct : tot.return_pct),
+        'profit vs the most money in play at once, after fees · ' + ret(tot.return_pct) + ' per bet',
+        sign(tot.capital_return_pct != null ? tot.capital_return_pct : tot.return_pct)));
+    set('per-bot', (live.bots || []).length ? table(['Bot (current run)', 'Trades', 'Bets', 'Won / lost', 'Win rate', 'Return on capital'],
       live.bots.map(function (b) {
         return '<tr><td><b>' + esc(b.name) + '</b></td><td>' + esc((b.strategies || []).join(' + ')) + '</td><td>' + esc(b.bets) + '</td><td>' +
-          esc(b.won) + ' / ' + esc(b.lost) + '</td><td>' + pct(b.win_pct) + '</td><td class="' + sign(b.return_pct) + '">' + ret(b.return_pct) + '</td></tr>';
+          esc(b.won) + ' / ' + esc(b.lost) + '</td><td>' + pct(b.win_pct) + '</td><td class="' + sign(b.capital_return_pct != null ? b.capital_return_pct : b.return_pct) + '">' + ret(b.capital_return_pct != null ? b.capital_return_pct : b.return_pct) + '</td></tr>';
       })) : '');
     set('real-chart', chart([{ name: 'Return on real bets', points: live.curve || [] }], { label: 'Running return of the real bets, in percent', height: 200 }));
-    set('daily', table(['Day (ET)', 'Bets', 'Won / lost', 'Win rate', 'Return'],
+    set('daily', table(['Day (ET)', 'Bets', 'Won / lost', 'Win rate', 'Return per bet'],
       (live.daily || []).map(function (x) {
         return '<tr><td>' + esc(x.day) + '</td><td>' + esc(x.bets) + '</td><td>' + esc(x.won) + ' / ' + esc(x.lost) + '</td><td>' +
           pct(x.win_pct) + '</td><td class="' + sign(x.return_pct) + '">' + ret(x.return_pct) + '</td></tr>';
@@ -169,7 +171,8 @@
     if (p) {
       var t = (p.live || {}).totals || {};
       set('pm-summary', tile('Real bets', esc(num(t.bets || 0)), '') + tile('Win rate', pct(t.win_pct), '') +
-        tile('Return', ret(t.return_pct), 'after fees', sign(t.return_pct)));
+        tile('Return on capital', ret(t.capital_return_pct != null ? t.capital_return_pct : t.return_pct), 'after fees',
+          sign(t.capital_return_pct != null ? t.capital_return_pct : t.return_pct)));
       set('pm-updated', fresh(p));
     }
     if (k) {
