@@ -120,7 +120,8 @@ function card(e, { link = false } = {}) {
   const lines = [
     `      <article class="ref-card" id="${e.id}" aria-labelledby="${e.id}-name">`,
     '        <div class="ref-card-head">',
-    e.logo ? `          <img class="ref-logo" src="${e.logo}" alt="" width="44" height="44" loading="lazy" decoding="async">` : null,
+    // In lists the name beside the logo says it all (empty alt); on an offer's own page the logo gets a name for image search.
+    e.logo ? `          <img class="ref-logo" src="${e.logo}" alt="${link ? '' : `${name} logo`}" width="44" height="44" loading="lazy" decoding="async">` : null,
     `          <h3 class="ref-name" id="${e.id}-name">${link ? `<a href="${pagePath(e.id)}">${name}</a>` : name}</h3>`,
     e.region ? `          <span class="ref-region">${esc(e.region)}</span>` : null,
     '        </div>',
@@ -195,6 +196,26 @@ function otherCategories(loaded, exceptId) {
   const links = loaded.groups.filter((g) => g.id !== exceptId)
     .map((g) => `<a href="${pagePath(g.id)}">${esc(g.label)}</a>`);
   return links.length ? `    <p class="ref-related-links">Other categories: ${links.join(' · ')}</p>` : null;
+}
+
+// The bonus as a schema.org Offer, worded only from the data (what you get, conditions, where, terms).
+function offerLd(e, origin, path) {
+  const o = {
+    '@context': 'https://schema.org',
+    '@type': 'Offer',
+    '@id': origin + path + '#offer',
+    name: `${e.name} referral ${e.headline || 'bonus'}`,
+    description: sentence(e.forYou) + (e.note ? ' ' + e.note : ''),
+    category: 'Referral bonus',
+    url: e.url,
+    offeredBy: { '@type': 'Organization', name: e.name },
+    mainEntityOfPage: { '@id': origin + path + '#webpage' }
+  };
+  if (e.code) o.identifier = e.code;
+  if (e.region === 'US') o.eligibleRegion = { '@type': 'Country', name: 'United States' };
+  if (e.asOf) o.validFrom = e.asOf;
+  if (e.expires) o.validThrough = e.expires;
+  return o;
 }
 
 function offerPage(e, loaded, origin) {
@@ -305,7 +326,8 @@ function offerPage(e, loaded, origin) {
         dateModified: e.lastVerified,
         inLanguage: 'en'
       },
-      crumbs(origin, [[cat.label, pagePath(cat.id)], [e.name, path]])
+      crumbs(origin, [[cat.label, pagePath(cat.id)], [e.name, path]]),
+      offerLd(e, origin, path)
     ],
     sitemap: { changefreq: 'weekly', priority: '0.7' },
     llms: null
