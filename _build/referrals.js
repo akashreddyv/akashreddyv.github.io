@@ -251,6 +251,10 @@ function offerPage(e, loaded, origin) {
     [`What is the ${name} referral code?`, e.code
       ? `It's <strong>${esc(e.code)}</strong>. Enter it if ${name} asks for a referral or invite code, or sign up through my ${name} referral link.`
       : `There isn't a code for this one. ${name} uses a referral link instead, so sign up through my ${name} referral link and the referral comes with it.`],
+    // People also search "<company> promo code", "invite code" and "sign-up bonus": answer that wording honestly.
+    [`Is there a ${name} promo code or invite code?`, e.code
+      ? `My ${name} referral code is <strong>${esc(e.code)}</strong>. Enter it in the referral or invite code field when you sign up. ${name} may also run separate promo codes, and a referral usually can't be combined with one, so pick whichever gives you more.`
+      : `This ${name} offer uses a referral link instead of a code: sign up through my ${name} referral link and the bonus comes with it. ${name} may also run separate promo codes, and a referral usually can't be combined with one, so pick whichever gives you more.`],
     [`What do I get with the ${name} referral?`, `${esc(clause(e.forYou))}${asOf}. Offers change, so check ${name}'s official terms before you sign up.`],
     ['Who can use it?', e.region
       ? `It's for ${esc(regionText(e.region))}. ${name}'s terms decide who qualifies.`
