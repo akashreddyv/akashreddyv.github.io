@@ -724,7 +724,7 @@
         field(at + 'timing', 'Buys', buys, { cls: 'ctl-half' }),
         field(at + 'min_price', 'Lowest price', numberBox(at + 'min_price', r.min_price, lim.price, (v) => { r.min_price = v; }, { inCents: true, placeholder: 'Any' })),
         field(at + 'max_price', 'Highest price', numberBox(at + 'max_price', r.max_price, lim.price, (v) => { r.max_price = v; }, { inCents: true }), { hint: range(lim.price, cents) }),
-        field(at + 'coins', 'Coins', chips, { cls: 'ctl-wide' })));
+        field(at + 'coins', known.coins_label || 'Coins', chips, { cls: 'ctl-wide' })));
     look();
     return card;
   }
