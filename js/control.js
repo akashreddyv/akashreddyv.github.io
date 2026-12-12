@@ -448,8 +448,10 @@
     p.loadedAt = Date.now();
     let rebuild = first;
     if (first || !isDirty(p) || sent === JSON.stringify(p.draft)) {
-      rebuild = first || p.version !== d.version || p.meta !== meta;
-      p.version = d.version; p.base = sent; p.draft = JSON.parse(sent); p.meta = meta; p.behind = false;
+      rebuild = first || p.version !== d.version || p.meta !== meta || p.base !== sent;
+      p.version = d.version; p.base = sent; p.meta = meta; p.behind = false;
+      // The fields write into this very draft: a new one only together with new fields, or edits would go nowhere.
+      if (rebuild) p.draft = JSON.parse(sent);
     } else if (sent === p.base) p.version = d.version;      // same settings, so the edits still fit
     else p.behind = true;                                   // changed elsewhere: keep the edits, say so
     if (g !== current) return;
