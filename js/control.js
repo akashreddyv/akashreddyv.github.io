@@ -1,0 +1,891 @@
+/* js/control.js: the bots' control panel (/bots/control), for its owner only.
+   This file is public: it holds no data, names of strategies, or amounts. Tabs, labels, numbers, choices and limits all
+   come from the API after the GitHub sign-in, and are gone from the page again after signing out.
+   Rules kept here:
+   - API text is only ever set as text (textContent), never as HTML.
+   - What a save would change is worked out by the API (?check=1), never here.
+   - After a command the page shows the state the API answers, never the one that was asked for. */
+(function () {
+  'use strict';
+  const root = document.querySelector('[data-control]');
+  if (!root) return;
+
+  const API = 'https://bots-api.reachakash.com';
+  const REFRESH_MS = 10000;
+  const STALE_MS = 30000;        // numbers older than this are marked as old
+  const COMMAND_MS = 90000;      // stop, resume and save wait for the bots to confirm
+  const TAB_KEY = 'bots-control-tab';
+
+  const gate = root.querySelector('[data-view="gate"]');
+  const app = root.querySelector('[data-view="app"]');
+  const gateMsg = root.querySelector('[data-slot="gate-msg"]');
+  const signinBtn = root.querySelector('[data-slot="signin"]');
+  const retryBtn = root.querySelector('[data-slot="retry"]');
+
+  let me = null;                 // the signed-in user's name
+  let groups = [];               // [{group, venue, title, status}], the tabs
+  let current = null;            // the open group's id
+  let panels = {};               // group id -> {data, version, base, draft, behind, bets, audit, loadedAt, ...}
+  let ui = {};                   // the elements of the page that get updated in place
+  let epoch = 0;                 // goes up with every command: an answer asked for before it is thrown away
+  let ticks = 0;
+  let pollTimer = null;
+  let openDialog = null;
+
+  // ── Small helpers ───────────────────────────────────────────────
+  function el(tag, props, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'text') n.textContent = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (k in n && typeof v !== 'string') n[k] = v;
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    n.append(...kids.flat().filter((c) => c != null && c !== false));
+    return n;
+  }
+  const fill = (n, ...kids) => n.replaceChildren(...kids.flat().filter((c) => c != null && c !== false));
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const DASH = '–';
+  const isNum = (v) => typeof v === 'number' && isFinite(v);
+  const usdFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const usd = (v) => (isNum(v) ? (v < 0 ? '−' : '') + '$' + usdFmt.format(Math.abs(v)) : DASH);
+  const gain = (v) => (isNum(v) ? (v > 0 ? '+' : '') + usd(v) : DASH);
+  const pct = (v) => (isNum(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + '%' : DASH);
+  const count = (v) => (isNum(v) ? v.toLocaleString() : DASH);
+  const cents = (v) => (isNum(v) ? Number((v * 100).toFixed(4)) + '¢' : DASH);
+  const signClass = (v) => (isNum(v) && v !== 0 ? (v > 0 ? 'ctl-pos' : 'ctl-neg') : '');
+  const plural = (n, word) => count(n) + ' ' + word + (n === 1 ? '' : 's');
+
+  function when(iso) {
+    const d = new Date(iso);
+    if (!iso || isNaN(d)) return DASH;
+    const time = { hour: 'numeric', minute: '2-digit' };
+    if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString([], time);
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleString([], { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), ...time });
+  }
+  // The API writes times into some sentences in UTC; show those in the viewer's time too.
+  const localTimes = (text) => String(text).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z/g, when);
+  function ago(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return s + ' s ago';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    return Math.floor(s / 86400) + ' days ago';
+  }
+  // <input type="datetime-local"> has no time zone: it shows and takes the viewer's own time.
+  function toLocalInput(iso) {
+    const d = new Date(iso);
+    if (!iso || isNaN(d)) return '';
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  function fromLocalInput(text) {
+    const d = new Date(text);
+    return !text || isNaN(d) ? '' : d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  }
+
+  function groupName(id) {
+    const g = groups.find((x) => x.group === id);
+    if (!g) return id;
+    return groups.filter((x) => x.venue === g.venue).length > 1 ? g.venue + ' ' + g.title : g.venue;
+  }
+  const names = (ids) => ids.map(groupName).join(' and ');
+
+  const STATES = {
+    running: { word: 'Running', cls: 'running' },
+    halted: { word: 'Stopped', cls: 'halted' },
+    off: { word: 'Off', cls: 'off' },
+    offline: { word: 'Not reporting', cls: 'offline' }
+  };
+  // A state this page doesn't know is shown as a problem, not as fine.
+  const stateOf = (s) => STATES[s] || { word: s ? String(s) : 'Unknown', cls: 'offline' };
+
+  // ── Talking to the API ──────────────────────────────────────────
+  class ApiError extends Error {
+    constructor(status, body, message) {
+      super((body && body.message) || message || 'Something went wrong (' + status + ').');
+      this.status = status;
+      this.body = body || {};
+      this.code = this.body.error;
+      this.field = this.body.field;
+    }
+  }
+  async function call(path, { method = 'GET', body, timeout = 20000 } = {}) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeout);
+    let res, data = null;
+    try {
+      res = await fetch(API + path, {
+        method, credentials: 'include', cache: 'no-store', signal: ctl.signal,
+        headers: { 'X-Panel': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      data = await res.json().catch(() => null);
+    } catch (e) {
+      throw new ApiError(0, null, 'No answer from the bots’ server.');
+    } finally {
+      clearTimeout(timer);
+    }
+    if (res.status === 401) {
+      showGate(me ? 'Your sign-in has ended. Sign in again to go on.' : '');
+      throw new ApiError(401, data);
+    }
+    if (!res.ok) throw new ApiError(res.status, data);
+    if (data === null || typeof data !== 'object') throw new ApiError(0, null, 'The bots’ server sent an answer this page can’t read.');
+    return data;
+  }
+  const groupPath = (g, rest = '') => '/api/v1/groups/' + encodeURIComponent(g) + rest;
+
+  // ── Signed out ──────────────────────────────────────────────────
+  // Also drops everything that was loaded: nothing stays on screen or in memory.
+  function showGate(message, { retry = false } = {}) {
+    me = null; groups = []; panels = {}; ui = {}; current = null; epoch++;
+    clearTimeout(pollTimer);
+    if (openDialog) openDialog.close();
+    app.replaceChildren();
+    app.hidden = true;
+    gate.hidden = false;
+    gateMsg.textContent = message;
+    gateMsg.hidden = !message;
+    signinBtn.hidden = retry;
+    retryBtn.hidden = !retry;
+  }
+
+  async function start() {
+    const q = new URLSearchParams(location.search).get('signin');
+    if (q) history.replaceState(null, '', location.pathname);
+    const why = { denied: 'That GitHub account can’t use this page.', expired: 'The sign-in didn’t finish. Please try again.' }[q] || '';
+    gateMsg.hidden = false;
+    gateMsg.textContent = 'Checking your sign-in…';
+    signinBtn.hidden = retryBtn.hidden = true;
+    try {
+      const who = await call('/api/v1/me');
+      const list = (await call('/api/v1/groups')).groups || [];
+      me = String(who.user || 'Signed in');
+      groups = list;
+      if (!groups.length) throw new ApiError(0, null, 'The bots’ server lists no bots.');
+      gate.hidden = true;
+      app.hidden = false;
+      buildApp();
+      let saved = null;
+      try { saved = localStorage.getItem(TAB_KEY); } catch (e) {}
+      openGroup(groups.some((g) => g.group === saved) ? saved : groups[0].group);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) showGate(why);
+      else {
+        showGate((e instanceof ApiError ? e.message : 'This page couldn’t start.') +
+          ' The bots don’t need this page: they carry on with whatever they were doing.', { retry: true });
+        if (!(e instanceof ApiError)) console.error(e);
+      }
+    }
+  }
+  retryBtn.addEventListener('click', start);
+
+  // ── Frame: top bar, notices, tabs ───────────────────────────────
+  function buildApp() {
+    ui = {
+      stopAll: el('button', { class: 'ctl-stopall', type: 'button', text: 'Stop all', onclick: stopAll }),
+      notices: el('div', { class: 'ctl-notices', 'aria-live': 'polite' }),
+      tabs: el('div', { class: 'ctl-tabs' }),
+      panel: el('div', { class: 'ctl-panel' })
+    };
+    fill(app,
+      el('h1', { class: 'visually-hidden', text: 'Bots control panel' }),
+      el('div', { class: 'ctl-top' },
+        el('div', { class: 'ctl-bar' },
+          el('div', { class: 'ctl-who' },
+            el('span', { class: 'ctl-user', text: me }),
+            el('button', { class: 'ctl-link', type: 'button', text: 'Sign out', onclick: signOut })),
+          ui.stopAll),
+        ui.notices),
+      ui.tabs, ui.panel);
+  }
+
+  // kind: ok (goes away by itself), error, alarm (a stop that may not have worked)
+  function notice(kind, text, details) {
+    const box = el('div', { class: 'ctl-notice ctl-notice-' + kind, role: kind === 'ok' ? 'status' : 'alert' },
+      el('div', { class: 'ctl-notice-text' },
+        el('p', { text }),
+        details && details.length ? el('ul', {}, details.map((d) => el('li', { text: d }))) : null),
+      el('button', { class: 'ctl-x', type: 'button', 'aria-label': 'Close this message', text: '×', onclick: () => box.remove() }));
+    fill(ui.notices, box);
+    if (kind === 'ok') setTimeout(() => box.remove(), 10000);
+  }
+  function clearNotices() { if (ui.notices) ui.notices.replaceChildren(); }
+
+  function renderTabs() {
+    const venues = [...new Set(groups.map((g) => g.venue))];
+    const now = groups.find((g) => g.group === current);
+    // With several bots behind one tab, its small text tells the worst state.
+    const rank = ['halted', 'offline', 'off', 'running'];
+    const worst = (list) => list.map((g) => g.status.state)
+      .sort((a, b) => (rank.indexOf(a) + 1 || 1.5) - (rank.indexOf(b) + 1 || 1.5))[0];
+    const tab = (label, state, on, go) => el('button', { class: 'ctl-tab', type: 'button', 'aria-pressed': String(on), onclick: go },
+      el('span', { class: 'ctl-tab-name', text: label }),
+      el('span', { class: 'ctl-tab-state ctl-is-' + stateOf(state).cls, text: stateOf(state).word }));
+    const focused = ui.tabs.contains(document.activeElement) ? [...ui.tabs.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+    const inVenue = groups.filter((g) => now && g.venue === now.venue);
+    fill(ui.tabs,
+      el('div', { class: 'ctl-tabrow', role: 'group', 'aria-label': 'Exchange' }, venues.map((v) => {
+        const list = groups.filter((g) => g.venue === v);
+        return tab(v, worst(list), now && now.venue === v, () => {
+          if (now && now.venue === v) return;
+          const last = list.find((g) => g.group === lastIn[v]) || list[0];
+          switchTo(last.group);
+        });
+      })),
+      inVenue.length > 1 ? el('div', { class: 'ctl-tabrow ctl-tabrow-2', role: 'group', 'aria-label': now.venue + ' bots' },
+        inVenue.map((g) => tab(g.title, g.status.state, g.group === current, () => switchTo(g.group)))) : null);
+    if (focused >= 0) { const b = ui.tabs.querySelectorAll('button')[focused]; if (b) b.focus(); }
+  }
+  const lastIn = {};
+
+  async function switchTo(g) {
+    if (g === current || !await mayLeave()) return;
+    clearNotices();
+    openGroup(g);
+  }
+  // Asks before unsaved changes are dropped.
+  async function mayLeave() {
+    const p = panels[current];
+    if (!p || !isDirty(p)) return true;
+    const a = await ask({
+      title: 'Leave without saving?', body: ['Your changes to ' + groupName(current) + ' are not saved.'],
+      ok: 'Discard changes', cancel: 'Stay here', focus: 'cancel'
+    });
+    if (a.ok) resetDraft(p);
+    return a.ok;
+  }
+  function openGroup(g) {
+    current = g;
+    lastIn[groups.find((x) => x.group === g).venue] = g;
+    try { localStorage.setItem(TAB_KEY, g); } catch (e) {}
+    renderTabs();
+    buildPanel();
+    refresh(true);
+  }
+
+  // ── Confirm dialog ──────────────────────────────────────────────
+  // ask() answers {ok} or, with `run`, {ok, result} / {ok, error}: the dialog stays open while `run` works, so nothing
+  // can be pressed twice.
+  function ask({ title, body, ok, cancel = 'Cancel', danger = false, focus = 'ok', run, busy = 'Working…' }) {
+    return new Promise((resolve) => {
+      let answer = { ok: false }, working = false;
+      const okBtn = el('button', { class: 'btn ' + (danger ? 'ctl-btn-red' : 'btn-primary'), type: 'button', text: ok });
+      const noBtn = el('button', { class: 'btn btn-outline', type: 'button', text: cancel, onclick: () => dlg.close() });
+      const dlg = el('dialog', { class: 'ctl-dialog', 'aria-labelledby': 'ctl-dialog-title' },
+        el('h2', { id: 'ctl-dialog-title', text: title }),
+        el('div', { class: 'ctl-dialog-body' }, body.filter(Boolean).map((b) => (typeof b === 'string' ? el('p', { text: b }) : b))),
+        el('div', { class: 'ctl-dialog-actions' }, noBtn, okBtn));
+      okBtn.addEventListener('click', async () => {
+        if (working) return;
+        answer = { ok: true };
+        if (run) {
+          working = true;
+          okBtn.disabled = noBtn.disabled = true;
+          okBtn.textContent = busy;
+          try { answer.result = await run(); } catch (e) { answer.error = e; }
+          working = false;
+        }
+        dlg.close();
+      });
+      dlg.addEventListener('cancel', (e) => { if (working) e.preventDefault(); });
+      dlg.addEventListener('close', () => { dlg.remove(); openDialog = null; resolve(answer); });
+      root.append(dlg);
+      openDialog = dlg;
+      dlg.showModal();
+      (focus === 'ok' ? okBtn : noBtn).focus();
+    });
+  }
+
+  // ── Commands ────────────────────────────────────────────────────
+  const OPEN_BETS = 'Bets already open run to their end.';
+  const NO_ANSWER = 'No answer from the bots’ server, so it may or may not have worked. Check the status below.';
+
+  // The sign-in had ended when the button was pressed: say on the sign-in screen that nothing happened.
+  function wasSignedOut(a, what) {
+    if (me) return false;
+    if (a.error && a.error.status === 401) gateMsg.textContent = what + ': your sign-in had ended. Sign in and try again.';
+    return true;
+  }
+  async function afterCommand() {
+    epoch++;
+    await refresh(true);
+  }
+
+  async function stopAll() {
+    const a = await ask({
+      title: 'Stop everything?', danger: true, ok: 'Stop all', busy: 'Stopping…',
+      body: ['No new real-money bets on any tab until you resume them.', OPEN_BETS],
+      run: () => { epoch++; return call('/api/v1/stop-all', { method: 'POST', timeout: COMMAND_MS }); }
+    });
+    if (!a.ok || wasSignedOut(a, 'NOTHING was stopped')) return;
+    const answer = a.result || a.error.body;
+    const results = Array.isArray(answer.results) ? answer.results : [];
+    const left = results.filter((r) => !r.ok || r.state !== 'halted');
+    if (a.result && a.result.ok && !left.length) notice('ok', 'Everything is stopped.');
+    else {
+      notice('alarm', a.error && !a.error.status ? 'NOT confirmed: no answer from the bots’ server. Bots may still be betting. Try again.'
+        : (answer.message || (a.error && a.error.message) || 'NOT everything is stopped') + '. Bots may still be betting. Try again.',
+      left.map((r) => groupName(r.group) + ': ' + stateOf(r.state).word.toLowerCase() + (r.message ? ' (' + r.message + ')' : '')));
+    }
+    afterCommand();
+  }
+
+  async function command(g, action, dialog) {
+    const p = panels[g];
+    const a = await ask({
+      ...dialog,
+      body: [...dialog.body, action !== 'stop' && isDirty(p) ? 'Your unsaved changes are not part of this: save them first if you want them used.' : null],
+      run: () => { epoch++; return call(groupPath(g, '/' + action), { method: 'POST', timeout: COMMAND_MS }); }
+    });
+    if (!a.ok || wasSignedOut(a, action === 'stop' ? 'NOTHING was stopped' : 'Nothing was changed')) return;
+    const bad = action === 'stop' ? 'alarm' : 'error';
+    if (a.error) {
+      const said = a.error.status ? a.error.message.replace(/[.\s]*$/, '.') : NO_ANSWER;
+      notice(bad, action === 'stop' ? groupName(g) + ' may still be betting. Try again. (' + said + ')' : said);
+    }
+    else {
+      const r = a.result, where = names(r.applies_to && r.applies_to.length ? r.applies_to : [g]);
+      const wanted = action === 'stop' ? 'halted' : 'running';
+      const text = where + ': ' + stateOf(r.state).word.toLowerCase() + '.' + (r.new_session ? ' A new session has started.' : '');
+      const said = r.message ? ' ' + r.message[0].toUpperCase() + r.message.slice(1) + (/[.!?]$/.test(r.message) ? '' : '.') : '';
+      notice(r.ok && r.state === wanted ? 'ok' : bad, text + said);
+    }
+    afterCommand();
+  }
+
+  function stopGroup() {
+    const g = current, others = (panels[g].data.stops_with || [g]).filter((x) => x !== g);
+    command(g, 'stop', {
+      title: 'Stop ' + groupName(g) + '?', ok: 'Stop', danger: true, busy: 'Stopping…',
+      body: ['No new real-money bets until you resume.', OPEN_BETS, others.length ? alsoLine('This also stops ' + names(others) + '.') : null]
+    });
+  }
+  function resumeGroup() {
+    const g = current, st = panels[g].data.status, halt = st.halt || {};
+    const others = (halt.applies_to || [g]).filter((x) => x !== g);
+    const fresh = halt.kind === 'session_stop';
+    command(g, 'resume', {
+      title: fresh ? 'Start a new session?' : 'Resume ' + groupName(g) + '?', focus: 'cancel',
+      ok: fresh ? 'Start new session' : 'Resume', busy: 'Starting…',
+      body: [
+        halt.reason ? el('p', { class: 'ctl-reason', text: 'It stopped because: ' + halt.reason }) : null,
+        halt.kind === 'error' ? alsoLine('It stopped on an error. Check the exchange’s app first: are the open bets and the balance what you expect?') : null,
+        'It goes back to betting real money.' + (fresh ? ' The session’s counters and stops start from zero.' : ''),
+        others.length ? alsoLine('This also resumes ' + names(others) + '.') : null
+      ]
+    });
+  }
+  function newSession() {
+    const g = current;
+    command(g, 'session', {
+      title: 'Start a new session?', ok: 'Start new session', busy: 'Starting…', focus: 'cancel',
+      body: ['The session’s counters and stops start from zero now, so losses so far no longer count toward them. The daily loss and the account floor keep counting.']
+    });
+  }
+  const alsoLine = (text) => el('p', { class: 'ctl-warn', text });
+
+  async function signOut() {
+    if (!await mayLeave()) return;
+    try {
+      await call('/auth/logout', { method: 'POST' });
+      showGate('You’re signed out.');
+    } catch (e) {
+      if (e.status !== 401) notice('error', 'Signing out didn’t work: ' + e.message);
+    }
+  }
+
+  // ── Loading and refreshing ──────────────────────────────────────
+  // Every 10 s while the page is visible. `full` also reloads the tabs' states and the change log.
+  async function refresh(full) {
+    clearTimeout(pollTimer);
+    const g = current, asked = epoch, p = panels[g];
+    if (!me || !g || !p) return;
+    const mine = p.asked = (p.asked || 0) + 1;
+    const ok = () => me && epoch === asked && p === panels[g] && p.asked === mine;
+    const jobs = [
+      call(groupPath(g)).then((d) => { if (ok()) applyGroup(g, d); }),
+      call(groupPath(g, '/bets?limit=50')).then((d) => { if (ok()) { p.bets = d.bets || []; if (g === current) renderBets(); } })
+    ];
+    if (full || ticks % 3 === 0) {
+      jobs.push(
+        call('/api/v1/groups').then((d) => { if (ok() && d.groups && d.groups.length) { groups = d.groups; renderTabs(); } }),
+        call('/api/v1/audit?limit=20&group=' + encodeURIComponent(g)).then((d) => { if (ok()) { p.audit = d.changes || []; if (g === current) renderAudit(); } }));
+    }
+    ticks++;
+    const done = await Promise.allSettled(jobs);
+    for (const d of done) if (d.status === 'rejected' && !(d.reason instanceof ApiError)) console.error(d.reason);
+    if (!me || p.asked !== mine) return;
+    if (g === current && epoch === asked) {
+      p.error = done[0].status === 'rejected' ? done[0].reason.message : null;
+      for (const [i, k] of [[1, 'betsError'], [3, 'auditError']]) if (done[i]) p[k] = done[i].status === 'rejected' ? done[i].reason.message : null;
+      if (p.betsError && !p.bets) renderBets();
+      if (p.auditError && !p.audit) renderAudit();
+      tick();
+    }
+    schedule();
+  }
+  function schedule() {
+    clearTimeout(pollTimer);
+    if (me && !document.hidden) pollTimer = setTimeout(() => refresh(false), REFRESH_MS);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && me) refresh(true); else clearTimeout(pollTimer); });
+  window.addEventListener('beforeunload', (e) => {
+    if (me && Object.values(panels).some(isDirty)) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  const isDirty = (p) => !!(p && p.draft) && JSON.stringify(p.draft) !== p.base;
+  function resetDraft(p) { p.draft = JSON.parse(p.base); p.behind = false; }
+
+  function applyGroup(g, d) {
+    const p = panels[g], sent = JSON.stringify(d.settings), first = !p.data;
+    const meta = JSON.stringify([d.limits, d.catalog, d.editable, d.editable_note]);
+    p.data = d;
+    p.loadedAt = Date.now();
+    let rebuild = first;
+    if (first || !isDirty(p) || sent === JSON.stringify(p.draft)) {
+      rebuild = first || p.version !== d.version || p.meta !== meta;
+      p.version = d.version; p.base = sent; p.draft = JSON.parse(sent); p.meta = meta; p.behind = false;
+    } else if (sent === p.base) p.version = d.version;      // same settings, so the edits still fit
+    else p.behind = true;                                   // changed elsewhere: keep the edits, say so
+    if (g !== current) return;
+    if (first) buildPanel();
+    else if (rebuild) renderSettings();
+    renderStatus();
+    renderRowStats();
+    updateSaveBar();
+  }
+
+  // ── Panel ───────────────────────────────────────────────────────
+  function buildPanel() {
+    const p = panels[current] || (panels[current] = {});
+    ui.status = el('section', { class: 'ctl-card ctl-status', 'aria-label': 'Status' });
+    ui.settings = el('div', { class: 'ctl-settings' });
+    ui.bets = el('section', { class: 'ctl-section' });
+    ui.audit = el('section', { class: 'ctl-section' });
+    fill(ui.panel, ui.status, ui.settings, ui.bets, ui.audit);
+    if (!p.data) {
+      fill(ui.status, el('p', { class: 'ctl-muted', text: 'Loading…' }));
+      return;
+    }
+    renderStatus();
+    renderSettings();
+    renderBets();
+    renderAudit();
+  }
+
+  // 1. Status
+  function renderStatus() {
+    const p = panels[current], d = p.data, st = d.status || {}, s = stateOf(st.state), halt = st.halt;
+    const focusKey = ui.status.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const reason = (halt && halt.reason) || st.halt_reason;
+    ui.age = el('span', {});
+    ui.countdown = el('strong', { class: 'ctl-count' });
+    ui.old = el('p', { class: 'ctl-old', role: 'status', hidden: true });
+    ui.badge = el('span', { class: 'ctl-badge ctl-is-' + s.cls, text: s.word });
+
+    const btn = (key, text, cls, onclick) => el('button', { class: 'btn ' + cls, type: 'button', 'data-key': key, text, onclick });
+    const stopBtn = () => btn('stop', 'Stop', 'ctl-btn-red', stopGroup);
+    const resumeBtn = () => btn('resume', halt && halt.kind === 'session_stop' ? 'Start new session' : 'Resume', 'btn-primary', resumeGroup);
+    const buttons = {
+      running: () => [stopBtn(), btn('session', 'Start new session', 'btn-outline', newSession)],
+      halted: () => [resumeBtn()],
+      off: () => [],
+      offline: () => [halt ? resumeBtn() : stopBtn()]        // a bot that doesn't report may still be betting
+    };
+    fill(ui.status,
+      el('h2', { class: 'visually-hidden', text: 'Status of ' + groupName(current) }),
+      ui.old,
+      el('div', { class: 'ctl-state' }, ui.badge,
+        halt && halt.since ? el('span', { class: 'ctl-muted', text: 'since ' + when(halt.since) }) : null),
+      reason ? el('p', { class: 'ctl-reason' + (halt && halt.kind === 'error' ? ' ctl-reason-error' : ''), text: reason }) : null,
+      st.note ? el('p', { class: st.state === 'offline' ? 'ctl-warn' : 'ctl-muted', text: st.note[0].toUpperCase() + st.note.slice(1) + (/[.!?]$/.test(st.note) ? '' : '.') }) : null,
+      el('dl', { class: 'ctl-facts' },
+        fact('Account total', el('strong', { class: 'ctl-big', text: usd(st.account_total) }), ui.age),
+        fact('Open bets', el('strong', { class: 'ctl-big', text: count(st.open_bets) })),
+        fact('Next decision', ui.countdown)),
+      el('div', { class: 'ctl-scores' },
+        score('This session', st.session, st.session && st.session.started ? 'since ' + when(st.session.started) +
+          (isNum(st.session.start_total) ? ', started with ' + usd(st.session.start_total) : '') : ''),
+        score('Today', st.today, 'since midnight in New York')),
+      el('div', { class: 'ctl-actions' }, (buttons[st.state] || buttons.offline)()));
+    if (focusKey) { const b = ui.status.querySelector('[data-key="' + focusKey + '"]'); if (b) b.focus(); }
+    tick();
+  }
+  const fact = (label, ...value) => el('div', {}, el('dt', { text: label }), el('dd', {}, value));
+  function score(title, s, sub) {
+    s = s || {};
+    return el('div', { class: 'ctl-score' },
+      el('h3', { text: title }),
+      el('p', { class: 'ctl-score-main' },
+        el('strong', { class: signClass(s.pnl), text: gain(s.pnl) }), ' ',
+        isNum(s.pct_on_stakes) ? el('span', { class: 'ctl-muted', text: pct(s.pct_on_stakes) + ' on stakes' }) : null),
+      el('p', { text: plural(s.bets, 'bet') + ' · ' + count(s.won) + ' won · ' + count(s.lost) + ' lost' }),
+      s.unfilled ? el('p', { class: 'ctl-muted', text: plural(s.unfilled, 'order') + ' not filled' }) : null,
+      sub ? el('p', { class: 'ctl-muted ctl-small', text: sub }) : null);
+  }
+
+  // Once a second: the countdown, and how old the numbers are.
+  function tick() {
+    const p = panels[current];
+    if (!me || !p || !p.data || !ui.countdown) return;
+    const st = p.data.status || {}, age = Date.now() - p.loadedAt, old = age > STALE_MS;
+    if (ui.age) ui.age.textContent = st.account_checked ? 'read ' + ago(Date.now() - Date.parse(st.account_checked)) : '';
+    const left = st.next_decision && !old ? Math.ceil((Date.parse(st.next_decision) - Date.now()) / 1000) : null;
+    ui.countdown.textContent = left == null ? DASH : left > 0
+      ? (left >= 3600 ? Math.floor(left / 3600) + ':' + String(Math.floor(left / 60) % 60).padStart(2, '0') : Math.floor(left / 60)) +
+        ':' + String(left % 60).padStart(2, '0')
+      : 'now';
+    ui.status.classList.toggle('is-old', old);
+    ui.old.hidden = !old;
+    if (old) {
+      const text = 'Can’t refresh: these numbers are from ' + ago(age) + '.' + (p.error ? ' ' + p.error : '');
+      if (ui.old.textContent !== text) ui.old.textContent = text;
+    }
+    // A green "Running" that may no longer be true must not look like one.
+    const s = stateOf(st.state);
+    ui.badge.className = 'ctl-badge ctl-is-' + (old ? 'offline' : s.cls);
+    const word = (old ? 'Last seen: ' : '') + s.word;
+    if (ui.badge.textContent !== word) ui.badge.textContent = word;
+  }
+  setInterval(tick, 1000);
+
+  // ── Settings form ───────────────────────────────────────────────
+  // Every field changes the draft; nothing reaches the bots before Save.
+  function renderSettings() {
+    const p = panels[current], d = p.data, ro = d.editable !== true;
+    ui.rowStats = {};
+    ui.saveText = el('p', { class: 'ctl-save-text', role: 'status' });
+    ui.discard = el('button', { class: 'ctl-link', type: 'button', text: 'Discard', onclick: () => { resetDraft(p); applyAgain(); } });
+    ui.save = el('button', { class: 'btn btn-primary', type: 'button', text: 'Save', onclick: () => save(current) });
+    ui.saveBar = el('div', { class: 'ctl-save' }, ui.saveText, ui.discard, ui.save);
+    const set = el('fieldset', { class: 'ctl-form', disabled: ro },
+      el('legend', { class: 'visually-hidden', text: 'Settings' }),
+      strategiesSection(p), sessionSection(p), stopsSection(p));
+    ui.form = set;
+    fill(ui.settings,
+      ro ? el('p', { class: 'ctl-readonly', text: 'These settings are read-only for now' + (d.editable_note ? ': ' + d.editable_note : '') + (/[.!?]$/.test(d.editable_note || '') ? '' : '.') }) : null,
+      set, ro ? null : ui.saveBar);
+    renderRowStats();
+    updateSaveBar();
+  }
+  function applyAgain() {                       // after discarding: show what the server last sent
+    const p = panels[current];
+    clearNotices();
+    p.version = p.data.version; p.base = JSON.stringify(p.data.settings); p.draft = JSON.parse(p.base); p.behind = false;
+    renderSettings();
+  }
+  function changed(field) {
+    if (field) clearFieldError(field);
+    updateSaveBar();
+  }
+  function updateSaveBar() {
+    const p = panels[current];
+    if (!ui.saveBar || !p || !p.draft) return;
+    const dirty = isDirty(p), behind = dirty && p.behind;
+    ui.saveBar.classList.toggle('is-dirty', dirty);
+    const text = behind ? 'These settings were changed somewhere else meanwhile. Load the newer ones to go on; your unsaved changes are dropped.'
+      : dirty ? 'Unsaved changes' : 'No unsaved changes';
+    if (ui.saveText.textContent !== text) ui.saveText.textContent = text;
+    ui.discard.hidden = !dirty;
+    ui.discard.textContent = behind ? 'Load newer settings' : 'Discard';
+    ui.save.disabled = !dirty || behind || p.saving || p.data.editable !== true;
+  }
+
+  // A labelled field. `path` is the API's name for it, so an error it answers finds its place.
+  function field(path, label, control, { hint, cls } = {}) {
+    const id = 'ctl-' + path.replace(/\W+/g, '-');
+    const isGroup = control.matches('.ctl-chips, .ctl-seg');
+    const target = isGroup ? control : control.matches('input, select') ? control : control.querySelector('input, select');
+    target.id = id;
+    if (isGroup) { control.setAttribute('role', 'group'); control.setAttribute('aria-labelledby', id + '-label'); }
+    target.setAttribute('aria-describedby', id + '-error');
+    return el('div', { class: 'ctl-field' + (cls ? ' ' + cls : ''), 'data-field': path },
+      el(isGroup ? 'span' : 'label', { class: 'ctl-label', id: id + '-label', ...(isGroup ? {} : { for: id }), text: label }),
+      control,
+      hint ? el('p', { class: 'ctl-hint', text: hint }) : null,
+      el('p', { class: 'ctl-error', id: id + '-error', hidden: true }));
+  }
+  const findField = (path) => [...ui.form.querySelectorAll('[data-field]')].find((f) => f.dataset.field === path);
+  function showFieldError(path, message) {
+    let f = null;
+    for (let at = path; at && !f; at = at.includes('.') ? at.slice(0, at.lastIndexOf('.')) : '') f = findField(at);
+    if (!f) return false;
+    const e = f.querySelector('.ctl-error'), input = f.querySelector('input, select, button');
+    e.textContent = message;
+    e.hidden = false;
+    f.classList.add('has-error');
+    if (input) { input.setAttribute('aria-invalid', 'true'); input.focus({ preventScroll: true }); }
+    f.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    return true;
+  }
+  function clearFieldError(path) {
+    const f = findField(path);
+    if (!f || !f.classList.contains('has-error')) return;
+    f.classList.remove('has-error');
+    f.querySelector('.ctl-error').hidden = true;
+    f.querySelectorAll('[aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
+  }
+  function clearFieldErrors() { ui.form.querySelectorAll('.has-error').forEach((f) => clearFieldError(f.dataset.field)); }
+
+  // A number box. Prices are 0-1 in the API and shown in cents. Text that is no number is sent as text, so the API
+  // refuses it: as "empty" it could silently mean "no limit".
+  function numberBox(path, value, lim, set, { money, unit, inCents, placeholder } = {}) {
+    lim = lim || {};
+    const shown = (v) => (inCents ? Number((v * 100).toFixed(4)) : v);
+    const attr = (v) => (isNum(v) ? String(shown(v)) : null);
+    const input = el('input', {
+      type: 'number', inputmode: Number.isInteger(shown(lim.step || 1)) ? 'numeric' : 'decimal', autocomplete: 'off',
+      min: attr(lim.min), max: attr(lim.max), step: attr(lim.step) || 'any', placeholder: placeholder || null,
+      value: isNum(value) ? String(shown(value)) : ''
+    });
+    input.addEventListener('input', () => {
+      const n = input.validity.badInput ? 'not a number' : input.value === '' ? null : Number(input.value);
+      set(isNum(n) && inCents ? Number((n / 100).toFixed(6)) : n);
+      changed(path);
+    });
+    // Scrolling the page with the pointer over a focused box must not change the number in it.
+    input.addEventListener('wheel', () => input.blur(), { passive: true });
+    return money || unit || inCents
+      ? el('span', { class: 'ctl-unit' }, money ? el('span', { 'aria-hidden': 'true', text: '$' }) : null, input,
+        unit || inCents ? el('span', { 'aria-hidden': 'true', text: unit || '¢' }) : null)
+      : input;
+  }
+  function toggle(label, on, set, { hideLabel } = {}) {
+    const input = el('input', { type: 'checkbox', role: 'switch', checked: !!on, onchange: () => set(input.checked) });
+    return el('label', { class: 'ctl-switch' }, input, el('span', { class: 'ctl-track', 'aria-hidden': 'true' }),
+      el('span', { class: hideLabel ? 'visually-hidden' : 'ctl-switch-label', text: label }));
+  }
+  const range = (lim, f = String) => (lim && isNum(lim.min) && isNum(lim.max) ? f(lim.min) + ' to ' + f(lim.max) : null);
+
+  // 2. Strategies
+  function strategiesSection(p) {
+    const rows = p.draft.strategies || [];
+    return el('section', { class: 'ctl-section' },
+      el('h2', { text: 'Strategies' }),
+      rows.length ? el('div', { class: 'ctl-rows' }, rows.map((r, i) => strategyCard(p, r, i))) : el('p', { class: 'ctl-muted', text: 'None.' }));
+  }
+  function strategyCard(p, r, i) {
+    const d = p.data, lim = d.limits || {}, at = 'strategies.' + i + '.';
+    const known = (d.catalog || []).find((c) => c.strategy === r.strategy) || {};
+    const card = el('article', { class: 'ctl-row', 'aria-label': r.label });
+    const look = () => {
+      card.classList.toggle('is-off', !r.enabled);
+      card.classList.toggle('is-real', r.mode === 'real');
+      card.classList.toggle('is-paper', r.mode !== 'real');
+      note.hidden = r.mode !== 'paper' || !r.enabled;
+    };
+    const note = el('p', { class: 'ctl-hint ctl-paper-note', text: 'Paper assumes every bet fills. Real orders often don’t, so paper looks better than real money would.' });
+
+    const modes = el('div', { class: 'ctl-seg' }, [['real', 'Real money'], ['paper', 'Paper']].map(([v, text]) => el('label', { class: 'ctl-seg-' + v },
+      el('input', { type: 'radio', name: 'ctl-mode-' + i, value: v, checked: r.mode === v, onchange: () => { r.mode = v; look(); changed(at + 'mode'); } }),
+      el('span', { text }))));
+
+    const timings = (known.timings || (lim.timing || []).map((t) => ({ value: t, label: t + ' s before the close' }))).slice();
+    if (!timings.some((t) => t.value === r.timing)) timings.unshift({ value: r.timing, label: r.timing + ' s before the close' });
+    // The same strategy can have more than one card: those also say when they buy.
+    const twin = p.draft.strategies.filter((x) => x.label === r.label).length > 1;
+    const buysWhen = el('span', { text: timings.find((t) => t.value === r.timing).label });
+    const buys = el('select', { onchange: () => { r.timing = timings[buys.selectedIndex].value; buysWhen.textContent = timings[buys.selectedIndex].label; changed(at + 'timing'); } },
+      timings.map((t) => el('option', { text: t.label, selected: t.value === r.timing })));
+
+    const had = r.coins.slice();
+    const coins = [...new Set([...(known.coins || []), ...had])];
+    const pickCoins = (c, on) => {
+      const picked = coins.filter((x) => (x === c ? on : r.coins.includes(x)));
+      // Back to the same coins: also back to the API's order, so it doesn't count as a change.
+      r.coins = picked.length === had.length && had.every((x) => picked.includes(x)) ? had.slice() : picked;
+      changed(at + 'coins');
+    };
+    const chips = el('div', { class: 'ctl-chips' }, coins.map((c) => el('label', { class: 'ctl-chip' },
+      el('input', {
+        type: 'checkbox', value: c, checked: r.coins.includes(c),
+        onchange: (e) => pickCoins(c, e.target.checked)
+      }), el('span', { text: c }))));
+
+    ui.rowStats[r.id] = el('p', { class: 'ctl-row-stats' });
+    fill(card,
+      el('div', { class: 'ctl-row-head' },
+        el('div', { class: 'ctl-row-title' }, el('h3', { text: r.label }), twin ? buysWhen : null),
+        toggle(r.label + ' on', r.enabled, (on) => { r.enabled = on; look(); changed(at + 'enabled'); }, { hideLabel: true })),
+      known.description ? el('p', { class: 'ctl-muted ctl-desc', text: known.description }) : null,
+      ui.rowStats[r.id],
+      el('div', { class: 'ctl-details' },
+        field(at + 'mode', 'Bets with', modes, { cls: 'ctl-wide' }),
+        note,
+        field(at + 'shares', 'Shares per bet', numberBox(at + 'shares', r.shares, lim.shares, (v) => { r.shares = v; }), { hint: range(lim.shares) }),
+        field(at + 'max_bets_per_session', 'Max bets per session', numberBox(at + 'max_bets_per_session', r.max_bets_per_session, lim.max_bets, (v) => { r.max_bets_per_session = v; }, { placeholder: 'No limit' })),
+        field(at + 'timing', 'Buys', buys, { cls: 'ctl-half' }),
+        field(at + 'min_price', 'Lowest price', numberBox(at + 'min_price', r.min_price, lim.price, (v) => { r.min_price = v; }, { inCents: true, placeholder: 'Any' })),
+        field(at + 'max_price', 'Highest price', numberBox(at + 'max_price', r.max_price, lim.price, (v) => { r.max_price = v; }, { inCents: true }), { hint: range(lim.price, cents) }),
+        field(at + 'coins', 'Coins', chips, { cls: 'ctl-wide' })));
+    look();
+    return card;
+  }
+  function renderRowStats() {
+    const p = panels[current], list = (p.data.status || {}).strategies || [];
+    for (const [id, box] of Object.entries(ui.rowStats || {})) {
+      const s = list.find((x) => x.id === id);
+      if (!s) { box.textContent = ''; continue; }
+      if (!s.bets && !s.unfilled) { box.textContent = 'No bets this session.'; continue; }
+      const parts = [plural(s.bets, 'bet'), count(s.won) + ' won', count(s.lost) + ' lost'];
+      if (s.open) parts.push(count(s.open) + ' open');
+      if (s.unfilled) parts.push(count(s.unfilled) + ' not filled');
+      fill(box, el('span', { class: 'ctl-muted', text: 'This session' + (s.mode === 'paper' ? ', paper' : '') + ': ' }), parts.join(' · ') + ' · ',
+        el('strong', { class: signClass(s.pnl), text: gain(s.pnl) }), isNum(s.pct_on_stakes) ? ' (' + pct(s.pct_on_stakes) + ')' : '');
+    }
+  }
+
+  // 3. Session
+  function sessionSection(p) {
+    const s = p.draft.session || {}, lim = p.data.limits || {};
+    const input = el('input', { type: 'datetime-local', value: toLocalInput(s.ends_at) });
+    input.addEventListener('input', () => { s.ends_at = fromLocalInput(input.value); changed('session.ends_at'); });
+    const wrap = el('div', { class: 'ctl-end' });
+    const ends = toggle('End at a set time', s.ends_at !== null, (on) => {
+      if (on) {                                             // start from this hour tomorrow
+        const t = new Date(Date.now() + 86400000);
+        t.setMinutes(0, 0, 0);
+        s.ends_at = fromLocalInput(toLocalInput(t.toISOString()));
+        input.value = toLocalInput(s.ends_at);
+      } else s.ends_at = null;
+      look();
+      changed('session.ends_at');
+    });
+    const look = () => { endField.hidden = s.ends_at === null; none.hidden = s.ends_at !== null; };
+    const endField = field('session.ends_at', 'Session end, your time', input);
+    const none = el('p', { class: 'ctl-hint', text: 'No end: it runs until you or a stop end it.' });
+    fill(wrap, ends, none, endField);
+    look();
+    const open = lim.max_open || {};
+    return el('section', { class: 'ctl-section' },
+      el('h2', { text: 'Session' }),
+      el('div', { class: 'ctl-card ctl-details' },
+        field('session.max_bets', 'Max bets per session', numberBox('session.max_bets', s.max_bets, lim.max_bets, (v) => { s.max_bets = v; }, { placeholder: 'No limit' }), { hint: 'Empty: no limit' }),
+        field('session.max_open', 'Open bets at once', numberBox('session.max_open', s.max_open, open, (v) => { s.max_open = v; }, { placeholder: open.optional ? 'No limit' : '' }), { hint: open.optional ? 'Empty: no limit' : range(open) }),
+        el('div', { class: 'ctl-wide' }, wrap)));
+  }
+
+  // 4. Stop loss and take profit
+  function stopsSection(p) {
+    const s = p.draft.stops || {}, lim = p.data.limits || {}, daily = s.daily_loss || {};
+    const line = (box, path, key, title, text, opts) => {
+      if (!box) return null;
+      const num = numberBox(path + '.value', box.value, lim[key], (v) => { box.value = v; }, opts);
+      const input = num.matches('input') ? num : num.querySelector('input');
+      const row = el('div', { class: 'ctl-stop' });
+      const look = () => { row.classList.toggle('is-off', !box.on); input.disabled = !box.on; };
+      const f = field(path + '.value', title + ', value', num);
+      f.querySelector('.ctl-label').classList.add('visually-hidden');
+      fill(row,
+        el('div', { class: 'ctl-stop-text' }, toggle(title, box.on, (on) => { box.on = on; look(); changed(path + '.value'); }), el('p', { class: 'ctl-hint', text })),
+        f);
+      look();
+      return row;
+    };
+    const perRow = daily.per === 'strategy';
+    return el('section', { class: 'ctl-section' },
+      el('h2', { text: 'Stop loss' }),
+      el('div', { class: 'ctl-card ctl-stops' },
+        line(s.pct_loss, 'stops.pct_loss', 'pct_loss', '% loss', 'of the account’s total when the session started', { unit: '%' }),
+        line(s.losing_bets, 'stops.losing_bets', 'losing_bets', 'Losing bets', 'lost since the session started', {}),
+        line(s.amount_lost, 'stops.amount_lost', 'amount_lost', 'Amount lost', 'down since the session started', { money: true }),
+        line(s.daily_loss, 'stops.daily_loss', 'daily_loss', perRow ? 'Daily loss per strategy' : 'Daily loss',
+          (perRow ? 'each strategy on its own, ' : '') + 'per calendar day, New York time', { money: true }),
+        line(s.account_floor, 'stops.account_floor', 'account_floor', 'Account floor', 'stops when the account’s total falls to this', { money: true }),
+        line(p.draft.take_profit, 'take_profit', 'take_profit', 'Take profit', 'stops when the session is up this much', { money: true }),
+        el('p', { class: 'ctl-muted ctl-stops-note', text: 'A stop acts between bets: bets already open run to their end.' }),
+        isNum(p.data.at_risk) ? el('p', { class: 'ctl-muted ctl-stops-note', text: 'With the settings in use now, up to ' + usd(p.data.at_risk) + ' can be in bets at the same moment.' }) : null));
+  }
+
+  // ── Saving ──────────────────────────────────────────────────────
+  async function save(g) {
+    const p = panels[g], body = { version: p.version, settings: clone(p.draft) };
+    const put = (check) => call(groupPath(g, '/settings') + (check ? '?check=1' : ''), { method: 'PUT', body, timeout: COMMAND_MS });
+    const lock = (on) => { p.saving = on; if (g === current && ui.form) { ui.form.inert = on; ui.save.textContent = on ? 'Checking…' : 'Save'; updateSaveBar(); } };
+    clearNotices();
+    clearFieldErrors();
+    lock(true);
+    let plan;
+    try { plan = await put(true); } catch (e) { if (me) { lock(false); saveFailed(p, e, false); } return; }
+    if (!me) return;
+    lock(false);
+    if (!plan.changes || !plan.changes.length) {
+      resetDraft(p);
+      renderSettings();
+      notice('ok', 'Nothing to save: the bots already use these settings.');
+      return;
+    }
+    const a = await ask({
+      title: 'Save these changes?', ok: 'Save', busy: 'Saving…', focus: 'cancel',
+      body: [
+        el('p', { class: 'ctl-muted', text: groupName(g) }),
+        el('ul', { class: 'ctl-changes' }, plan.changes.map((c) => el('li', { text: localTimes(c) }))),
+        ...(plan.warnings || []).map((w) => alsoLine(localTimes(w))),
+        isNum(plan.at_risk) ? 'After this, up to ' + usd(plan.at_risk) + ' can be in bets at the same moment.' : null
+      ],
+      run: () => { epoch++; return put(false); }
+    });
+    if (!a.ok || wasSignedOut(a, 'Nothing was saved')) return;
+    if (a.error) { saveFailed(p, a.error, true); await afterCommand(); return; }
+    const r = a.result;
+    if (!r.saved) notice('error', 'Nothing was saved.');
+    else {
+      p.base = JSON.stringify(p.draft);                     // no longer unsaved; the reload brings the server's own copy
+      notice('ok', 'Saved. In use ' + (r.effective || 'now') + '.' +
+        (r.also_changed && r.also_changed.length ? ' Also changed: ' + names(r.also_changed) + '.' : ''));
+    }
+    await afterCommand();
+  }
+  function saveFailed(p, e, wasSaving) {
+    if (e.code === 'changed') { p.behind = true; updateSaveBar(); refresh(false); }
+    const shown = e.field && showFieldError(e.field, e.message);
+    notice('error', !e.status && wasSaving ? 'No answer from the bots’ server, so this may or may not be saved. Check the settings below.'
+      : (shown ? 'Not saved. ' : '') + e.message);
+  }
+
+  // ── 5. Recent bets, 6. Changes ──────────────────────────────────
+  // A list that starts short, with a button for the rest.
+  function longList(box, title, items, short, error, empty, draw) {
+    const all = box.dataset.all === '1';
+    const hadFocus = box.contains(document.activeElement);
+    const more = items && items.length > short ? el('button', {
+      class: 'ctl-link', type: 'button', text: all ? 'Show fewer' : 'Show all ' + items.length,
+      onclick: () => { box.dataset.all = all ? '' : '1'; longList(box, title, items, short, error, empty, draw); }
+    }) : null;
+    fill(box, el('h2', { text: title }),
+      !items ? el('p', { class: 'ctl-muted', text: error || 'Loading…' })
+        : !items.length ? el('p', { class: 'ctl-muted', text: empty })
+          : el('ul', { class: 'ctl-list' }, (all ? items : items.slice(0, short)).map(draw)),
+      more);
+    if (hadFocus && more) more.focus({ preventScroll: true });
+  }
+  const STATUS_WORDS = { unfilled: 'Not filled', skipped: 'Skipped', filled: 'Filled', partial: 'Partly filled' };
+  const RESULT_WORDS = { won: 'Won', lost: 'Lost', open: 'Open' };
+  function renderBets() {
+    const p = panels[current];
+    longList(ui.bets, 'Recent bets', p.bets, 10, p.betsError, 'No bets yet.', (b) => el('li', { class: b.mode === 'paper' ? 'is-paper' : '' },
+      el('div', { class: 'ctl-li-main' },
+        el('span', {}, el('strong', { text: [b.coin, b.side].filter(Boolean).join(' ') || DASH }),
+          ' ' + (b.shares ? count(b.shares) + ' at ' : 'at ') + cents(b.price)),
+        el('span', { class: 'ctl-li-end' },
+          RESULT_WORDS[b.result] || STATUS_WORDS[b.status] || String(b.status || DASH),
+          isNum(b.pnl) ? el('strong', { class: signClass(b.pnl), text: ' ' + gain(b.pnl) }) : null)),
+      el('div', { class: 'ctl-li-sub' },
+        el('span', { text: when(b.time) }), b.strategy_label ? el('span', { text: b.strategy_label }) : null,
+        b.mode === 'paper' ? el('span', { class: 'ctl-tag-paper', text: 'Paper' }) : null,
+        b.note ? el('span', { text: b.note }) : null)));
+  }
+  function renderAudit() {
+    const p = panels[current];
+    longList(ui.audit, 'Changes', p.audit, 6, p.auditError, 'No changes yet.', (c) => el('li', {},
+      el('p', { text: c.what ? localTimes(c.what) : DASH }),
+      el('div', { class: 'ctl-li-sub' }, el('span', { text: when(c.time) }), c.user ? el('span', { text: c.user }) : null)));
+  }
+
+  start();
+})();

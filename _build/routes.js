@@ -455,6 +455,19 @@ const routes = [
     llmsName: 'Kalshi bot (live)',
     llms: 'Kalshi bot: records every 15-minute BTC/ETH/SOL/XRP "price up?" window on Kalshi and checks its own result against Kalshi\'s official one; strategy testing and a no-money dry run come next. Live data, no bets yet.'
   },
+  // The bots' control panel, for its owner only: sign-in and every number come from the bots' own API (js/control.js).
+  // noindex, and no sitemap or llms entry, so nothing points search engines or visitors at it.
+  {
+    slug: 'bots-control', path: '/bots/control', out: 'bots/control.html', source: 'pages/bots/control.html',
+    nav: 'projects', navCurrent: 'true', noindex: true,
+    title: 'Control Panel | Akash Reddy',
+    description: 'Private page.',
+    ogType: 'website',
+    ogTitle: 'Control panel',
+    ogDesc: 'Private page.',
+    headExtra: '  <link rel="stylesheet" href="/css/control.css">\n  <script src="/js/control.js" defer></script>\n',
+    jsonld: []
+  },
 
   {
     slug: 'socials', path: '/socials', out: 'socials.html', source: 'pages/socials.html', nav: 'socials',

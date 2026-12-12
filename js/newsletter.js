@@ -124,11 +124,11 @@
     if (e.target.closest('#chat-launcher') && box && !box.hidden) close(true);
   });
 
-  // The first-visit card: not on pages with their own form or box (contact, suggestions, newsletter),
+  // The first-visit card: not on pages with their own form or box (contact, suggestions, newsletter, the bots' control panel),
   // not while the terminal or chat is open, and only once.
   function maybeAutoOpen() {
     if (!CONFIG.newsletterPopup || !CONFIG.subscribeEndpoint || state()) return;
-    if (/^\/(contact|suggestions|newsletter)(\.html|\/.*)?$/.test(location.pathname)) return;
+    if (/^\/(contact|suggestions|newsletter|bots\/control)(\.html|\/.*)?$/.test(location.pathname)) return;
     var fire = function () {
       clearTimeout(autoTimer);
       window.removeEventListener('scroll', onScroll);

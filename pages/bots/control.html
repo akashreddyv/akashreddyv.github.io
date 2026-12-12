@@ -1,0 +1,18 @@
+<!-- pages/bots/control.html: the bots' control panel, for its owner only. This file is public and holds no data:
+     js/control.js fills everything in from the API after the GitHub sign-in. noindex, not in the sitemap. -->
+<div class="page-inner ctl" data-control>
+
+  <div class="ctl-gate" data-view="gate">
+    <p class="page-eyebrow"><a href="/bots">Bots</a> · Private</p>
+    <h1 class="page-title">Control <em>Panel</em></h1>
+    <p class="ctl-gate-msg" data-slot="gate-msg" role="status">Checking your sign-in…</p>
+    <p class="ctl-gate-actions">
+      <a class="btn btn-primary" data-slot="signin" href="https://bots-api.reachakash.com/auth/github/login" hidden>Sign in with GitHub</a>
+      <button class="btn btn-outline" type="button" data-slot="retry" hidden>Try again</button>
+    </p>
+    <noscript><p class="ctl-gate-msg">This page needs JavaScript.</p></noscript>
+  </div>
+
+  <div class="ctl-app" data-view="app" hidden></div>
+
+</div>

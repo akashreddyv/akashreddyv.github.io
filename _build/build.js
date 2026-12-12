@@ -217,7 +217,7 @@ function renderPage(route) {
   });
 
   const canonical = route.notFound ? null : site.origin + route.path;
-  const noindex = route.draft || route.notFound;
+  const noindex = route.draft || route.notFound || route.noindex;
 
   if (!noindex) {
     if (route.title.length > 60) warnings.push(`${route.out}: title is ${route.title.length} chars (max 60)`);
